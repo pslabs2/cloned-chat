@@ -1,7 +1,7 @@
 from functools import lru_cache
 from typing import Annotated
 
-from pydantic import field_validator
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
@@ -10,6 +10,14 @@ class Settings(BaseSettings):
 
     app_name: str = "Chatbot API"
     cors_origins: Annotated[list[str], NoDecode] = ["http://localhost:5173"]
+
+    # LLM: "echo" (offline default), "openai", "anthropic", "google_genai", "ollama", ...
+    llm_provider: str = "echo"
+    llm_model: str = ""
+    llm_base_url: str | None = None
+    # Optional; providers otherwise read their own env var (OPENAI_API_KEY, ...).
+    llm_api_key: SecretStr | None = None
+    llm_temperature: float = 0.7
 
     @field_validator("cors_origins", mode="before")
     @classmethod
