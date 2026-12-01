@@ -33,9 +33,14 @@ docker run -d --network chat -p 8080:8080 ghcr.io/<owner>/<repo>-frontend
 
 ## Deployment
 
-`.github/workflows/onboarding.yaml` runs after CD succeeds on `main` (or manually) and
-onboards the app onto [`pslabs2/infra`](https://github.com/pslabs2/infra)'s Argo CD app of
-apps, using `deploy/values.yaml` and the ingress host `<repo>.pukarsubedi.com`. It needs the
-`INFRA_APP_CLIENT_ID` variable and `INFRA_APP_PRIVATE_KEY` secret (a GitHub App with
-contents write on infra), or an `INFRA_TOKEN` secret. It only runs once; afterwards edit
-`apps/<repo>/values.yaml` in the infra repo.
+`.github/workflows/onboarding.yaml` (run manually, once) onboards the app onto
+[`pslabs2/infra`](https://github.com/pslabs2/infra)'s Argo CD app of apps, using
+`deploy/values.yaml` and the route host `<repo>.pukarsubedi.com`. Afterwards
+`apps/<repo>/values.yaml` in the infra repo is the source of truth.
+
+Every push to `main` then deploys automatically: the `deploy` job in
+`.github/workflows/cd.yaml` sets the backend and frontend image tags and digests in that file to
+the images just published, and Argo CD rolls them out.
+
+Both need the `INFRA_APP_CLIENT_ID` variable and `INFRA_APP_PRIVATE_KEY` secret (a GitHub App
+with contents write on infra), or an `INFRA_TOKEN` secret.
