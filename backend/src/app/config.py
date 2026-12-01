@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     # Optional; providers otherwise read their own env var (OPENAI_API_KEY, ...).
     llm_api_key: SecretStr | None = None
     llm_temperature: float = 0.7
+    # System prompt the agent prepends to every conversation; empty disables it.
+    llm_system_prompt: str = "You are a helpful assistant."
 
     @field_validator("cors_origins", mode="before")
     @classmethod

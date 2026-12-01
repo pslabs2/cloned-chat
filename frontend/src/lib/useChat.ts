@@ -30,6 +30,10 @@ export function useChat() {
               setMessages((prev) =>
                 prev.map((m) => (m.id === assistant.id ? { ...m, content: m.content + token } : m)),
               ),
+            onRetract: () =>
+              setMessages((prev) =>
+                prev.map((m) => (m.id === assistant.id ? { ...m, content: '' } : m)),
+              ),
           },
         )
       } catch (err) {
