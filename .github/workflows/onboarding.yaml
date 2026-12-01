@@ -34,7 +34,7 @@ jobs:
       packages: read
     with:
       image-tag: ${{ needs.image-tag.outputs.tag }}
-      ingress-host: ${{ github.event.repository.name }}.pukarsubedi.com
+      route-host: ${{ github.event.repository.name }}.pukarsubedi.com
       dry-run: ${{ inputs.dry-run }}
       app-client-id: ${{ vars.INFRA_APP_CLIENT_ID }}
     secrets:
