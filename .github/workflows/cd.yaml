@@ -33,3 +33,16 @@ jobs:
       working-directory: frontend
       node-version: "22"
       image-name: ${{ github.event.repository.name }}-frontend
+
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [backend, frontend]
+    uses: pslabs2/workflows/.github/workflows/deploy-app.yaml@main
+    permissions:
+      contents: read
+      packages: read
+    with:
+      app-client-id: ${{ vars.INFRA_APP_CLIENT_ID }}
+    secrets:
+      app-private-key: ${{ secrets.INFRA_APP_PRIVATE_KEY }}
+      infra-token: ${{ secrets.INFRA_TOKEN }}
