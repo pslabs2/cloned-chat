@@ -8,13 +8,15 @@ export interface Message {
 
 interface StreamHandlers {
   onToken: (token: string) => void
+  /** Drop the text streamed so far: it preceded a tool call, not the answer. */
+  onRetract: () => void
   signal?: AbortSignal
 }
 
 /** POSTs the conversation and consumes the server-sent event stream. */
 export async function streamChat(
   messages: Pick<Message, 'role' | 'content'>[],
-  { onToken, signal }: StreamHandlers,
+  { onToken, onRetract, signal }: StreamHandlers,
 ): Promise<void> {
   const res = await fetch('/api/chat', {
     method: 'POST',
@@ -36,6 +38,7 @@ export async function streamChat(
       const event = /^event: (.*)$/m.exec(frame)?.[1]
       const data = JSON.parse(/^data: (.*)$/m.exec(frame)?.[1] ?? '{}')
       if (event === 'token') onToken(data.content)
+      else if (event === 'retract') onRetract()
       else if (event === 'error') throw new Error(data.message)
       else if (event === 'done') return
     }

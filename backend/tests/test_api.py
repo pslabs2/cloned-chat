@@ -46,28 +46,39 @@ class _ToolFakeModel(GenericFakeChatModel):
             {**c, "args": json.dumps(c["args"]), "index": i}
             for i, c in enumerate(message.tool_calls)
         ]
-        chunk = AIMessageChunk(content=message.content, tool_call_chunks=tool_call_chunks)
-        yield ChatGenerationChunk(message=chunk)
+        # Like real providers, text (e.g. "Let me check") streams before the tool calls.
+        for word in message.content.split(" ") if message.content else []:
+            yield ChatGenerationChunk(message=AIMessageChunk(content=word + " "))
+        if tool_call_chunks:
+            chunk = AIMessageChunk(content="", tool_call_chunks=tool_call_chunks)
+            yield ChatGenerationChunk(message=chunk)
 
 
-def _stream_text(provider: AgentProvider) -> str:
+def _stream_events(provider: AgentProvider) -> list[tuple[str, dict]]:
     app.dependency_overrides[get_provider] = lambda: provider
     try:
         res = client.post("/api/chat", json={"messages": [{"role": "user", "content": "hi"}]})
     finally:
         app.dependency_overrides[get_provider] = lambda: EchoProvider(delay=0)
     assert res.text.rstrip().endswith("event: done\ndata: {}")
-    return "".join(
-        json.loads(line.removeprefix("data: "))["content"]
-        for line in res.text.splitlines()
-        if line.startswith("data: ") and "content" in line
-    )
+    frames = [f.split("\n") for f in res.text.strip().split("\n\n")]
+    return [(e.removeprefix("event: "), json.loads(d.removeprefix("data: "))) for e, d in frames]
+
+
+def _rendered_text(events: list[tuple[str, dict]]) -> str:
+    """Text a client shows after applying `token` and `retract` events."""
+    text = ""
+    for event, data in events:
+        text = text + data["content"] if event == "token" else "" if event == "retract" else text
+    return text.strip()
 
 
 def test_agent_streams_model_output_with_system_prompt() -> None:
     model = _ToolFakeModel(messages=iter([AIMessage(content="hello there")]), seen=[])
     settings = Settings(llm_system_prompt="Be terse.")
-    assert _stream_text(AgentProvider(build_agent(model, settings))) == "hello there"
+    events = _stream_events(AgentProvider(build_agent(model, settings)))
+    assert [e for e, _ in events].count("token") == 2  # streamed token by token
+    assert _rendered_text(events) == "hello there"
     first = model.seen[0][0]
     assert isinstance(first, SystemMessage) and first.content == "Be terse."
 
@@ -83,12 +94,16 @@ def test_agent_runs_tool_calls_before_answering() -> None:
 
     tool_call = {"name": "lookup", "args": {"query": "answer"}, "id": "call_1"}
     model = _ToolFakeModel(
-        messages=iter([AIMessage(content="", tool_calls=[tool_call]), AIMessage("It is 42")]),
+        messages=iter(
+            [AIMessage(content="Let me check", tool_calls=[tool_call]), AIMessage("It is 42")]
+        ),
         seen=[],
     )
-    text = _stream_text(AgentProvider(build_agent(model, Settings(), tools=[lookup])))
+    events = _stream_events(AgentProvider(build_agent(model, Settings(), tools=[lookup])))
     assert calls == ["answer"]
-    assert text == "It is 42"  # tool output itself is not streamed to the client
+    names = [e for e, _ in events]
+    assert names == ["token"] * 3 + ["retract"] + ["token"] * 3 + ["done"]
+    assert _rendered_text(events) == "It is 42"  # pre-tool text and tool output dropped
     assert isinstance(model.seen[1][-1], ToolMessage)
 
 

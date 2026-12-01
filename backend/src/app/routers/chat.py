@@ -5,7 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 
-from ..llm import ChatProvider, get_provider
+from ..llm import ChatProvider, Retract, get_provider
 from ..schemas import ChatRequest
 
 router = APIRouter(prefix="/api", tags=["chat"])
@@ -21,8 +21,11 @@ async def chat(
 ) -> StreamingResponse:
     async def events() -> AsyncIterator[str]:
         try:
-            async for token in provider.stream(req.messages):
-                yield _sse("token", {"content": token})
+            async for item in provider.stream(req.messages):
+                if isinstance(item, Retract):
+                    yield _sse("retract", {})
+                else:
+                    yield _sse("token", {"content": item})
             yield _sse("done", {})
         except Exception as exc:  # surface provider errors to the client
             yield _sse("error", {"message": str(exc)})

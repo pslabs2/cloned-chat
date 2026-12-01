@@ -13,7 +13,8 @@ uv run ruff check . && uv run ruff format .
 
 - `GET /api/health` – health check
 - `POST /api/chat` – body `{"messages": [{"role": "user", "content": "..."}]}`; streams
-  Server-Sent Events: `token` (`{"content": "..."}`), `done`, `error` (`{"message": "..."}`).
+  Server-Sent Events: `token` (`{"content": "..."}`), `retract` (`{}`: discard the text
+  streamed so far), `done`, `error` (`{"message": "..."}`).
 
 ## LLM providers
 
@@ -38,6 +39,8 @@ accept any non-empty key.
 
 For real providers, each request runs through a LangChain agent (`create_agent`, built on
 LangGraph). The agent prepends the system prompt, calls the model, executes any tool calls
-and loops until the model answers. Only the model's text is streamed as `token` events.
+and loops until the model answers. Only the model's text is streamed as `token` events;
+text a model sends before calling a tool (e.g. "Let me check") is streamed too, then
+withdrawn with a `retract` event once the tool call arrives.
 Tools are defined in `src/app/tools.py` (currently `get_current_time`); add a `@tool`
 function to `TOOLS` to expose it. The offline `echo` provider bypasses the agent.
