@@ -15,7 +15,21 @@ uv run ruff check . && uv run ruff format .
 - `POST /api/chat` – body `{"messages": [{"role": "user", "content": "..."}]}`; streams
   Server-Sent Events: `token` (`{"content": "..."}`), `done`, `error` (`{"message": "..."}`).
 
-## Plugging in an LLM
+## LLM providers
 
-`src/app/llm.py` ships an `EchoProvider` placeholder. Implement a class with an async
-`stream(messages)` generator yielding text chunks and return it from `get_provider()`.
+`src/app/llm.py` is a provider-independent LLM service built on LangChain's
+`init_chat_model`. The chat endpoint only depends on `ChatProvider.stream`, so switching
+models is a config change (see `.env.example`):
+
+| Provider          | `LLM_PROVIDER` | Example `LLM_MODEL` | Credentials / endpoint                  |
+| ----------------- | -------------- | ------------------- | --------------------------------------- |
+| Offline (default) | `echo`         | –                   | none                                    |
+| OpenAI            | `openai`       | `gpt-4o-mini`       | `OPENAI_API_KEY`                        |
+| Anthropic         | `anthropic`    | `claude-sonnet-4-5` | `ANTHROPIC_API_KEY`                     |
+| Gemini            | `google_genai` | `gemini-2.5-flash`  | `GOOGLE_API_KEY`                        |
+| Ollama (local)    | `ollama`       | `llama3.2`          | `LLM_BASE_URL=http://localhost:11434`   |
+| OpenAI-compatible | `openai`       | served model name   | `LLM_BASE_URL=http://localhost:8001/v1` |
+
+`LLM_API_KEY` optionally overrides the provider's own key variable; `LLM_TEMPERATURE`
+defaults to `0.7`. Local OpenAI-compatible servers (vLLM, LM Studio, llama.cpp) usually
+accept any non-empty key.
