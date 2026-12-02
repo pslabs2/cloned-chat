@@ -3,8 +3,8 @@ server {
     server_name _;
     root /usr/share/nginx/html;
 
-    # Voice recordings for /api/transcribe (nginx defaults to 1m); matches STT_MAX_BYTES.
-    client_max_body_size 25m;
+    # Allow multipart overhead above the backend's 25 MiB audio limit.
+    client_max_body_size 26m;
 
     location /api/ {
         proxy_pass ${BACKEND_URL};
