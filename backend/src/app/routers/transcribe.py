@@ -55,4 +55,10 @@ async def transcribe(
     except httpx.HTTPError as exc:
         raise HTTPException(502, "Transcription service is unavailable.") from exc
 
-    return Transcription(text=res.json().get("text", "").strip())
+    try:
+        payload = res.json()
+    except ValueError as exc:
+        raise HTTPException(502, "Transcription service returned an invalid response.") from exc
+    if not isinstance(payload, dict) or not isinstance(payload.get("text"), str):
+        raise HTTPException(502, "Transcription service returned an invalid response.")
+    return Transcription(text=payload["text"].strip())
