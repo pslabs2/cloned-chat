@@ -9,6 +9,7 @@ export function useTranscribe(onText: (text: string) => void) {
   const [error, setError] = useState<string | null>(null)
   const recorderRef = useRef<MediaRecorder | null>(null)
   const abortRef = useRef<AbortController | null>(null)
+  const startingRef = useRef(false)
 
   const supported =
     typeof window !== 'undefined' &&
@@ -16,7 +17,8 @@ export function useTranscribe(onText: (text: string) => void) {
     !!navigator.mediaDevices?.getUserMedia
 
   const start = useCallback(async () => {
-    if (recorderRef.current) return
+    if (recorderRef.current || startingRef.current) return
+    startingRef.current = true
     setError(null)
     let stream: MediaStream
     try {
@@ -24,6 +26,8 @@ export function useTranscribe(onText: (text: string) => void) {
     } catch {
       setError('Microphone access was denied.')
       return
+    } finally {
+      startingRef.current = false
     }
 
     const recorder = new MediaRecorder(stream)
