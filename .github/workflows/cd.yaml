@@ -21,6 +21,7 @@ jobs:
       working-directory: backend
       python-version-file: .python-version
       image-name: ${{ github.event.repository.name }}-backend
+      build-args: GIT_SHA=${{ github.sha }}
 
   frontend:
     uses: pslabs2/workflows/.github/workflows/cd-node.yaml@main
@@ -33,6 +34,7 @@ jobs:
       working-directory: frontend
       node-version: "22"
       image-name: ${{ github.event.repository.name }}-frontend
+      build-args: GIT_SHA=${{ github.sha }}
 
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'

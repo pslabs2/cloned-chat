@@ -19,6 +19,19 @@ def test_health() -> None:
     assert client.get("/api/health").json() == {"status": "ok"}
 
 
+def test_version_reports_build_commit(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.config import get_settings
+    from app.main import create_app
+
+    monkeypatch.setenv("GIT_SHA", "abc1234")
+    get_settings.cache_clear()
+    try:
+        res = TestClient(create_app()).get("/api/version").json()
+    finally:
+        get_settings.cache_clear()
+    assert res == {"version": "0.1.0", "commit": "abc1234"}
+
+
 def test_chat_streams_tokens() -> None:
     res = client.post("/api/chat", json={"messages": [{"role": "user", "content": "hi"}]})
     assert res.status_code == 200

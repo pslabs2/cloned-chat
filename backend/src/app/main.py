@@ -1,3 +1,5 @@
+from importlib.metadata import version
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -19,6 +21,10 @@ def create_app() -> FastAPI:
     @app.get("/api/health", tags=["meta"])
     async def health() -> dict[str, str]:
         return {"status": "ok"}
+
+    @app.get("/api/version", tags=["meta"])
+    async def get_version() -> dict[str, str]:
+        return {"version": version("backend"), "commit": settings.git_sha}
 
     app.include_router(chat.router)
     return app

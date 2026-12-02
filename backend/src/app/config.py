@@ -9,6 +9,8 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     app_name: str = "Chatbot API"
+    # Commit the image was built from; set by the Dockerfile's GIT_SHA build arg.
+    git_sha: str = "dev"
     cors_origins: Annotated[list[str], NoDecode] = ["http://localhost:5173"]
 
     # LLM: "echo" (offline default), "openai", "anthropic", "google_genai", "ollama", ...
