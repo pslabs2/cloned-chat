@@ -82,3 +82,8 @@ button:disabled { cursor: not-allowed; opacity: 0.5; }
   width: 36px; height: 36px; border-radius: 50%; border: 0;
   background: var(--accent); color: #fff; font-size: 1rem; flex-shrink: 0;
 }
+.composer button.mic { background: transparent; color: var(--muted); border: 1px solid var(--border); }
+.composer button.mic.recording {
+  background: #ff4d4f; color: #fff; border-color: #ff4d4f; animation: pulse 1.2s ease-in-out infinite;
+}
+@keyframes pulse { 50% { opacity: 0.6; } }

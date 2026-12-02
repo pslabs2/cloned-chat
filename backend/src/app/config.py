@@ -21,6 +21,12 @@ class Settings(BaseSettings):
     # System prompt the agent prepends to every conversation; empty disables it.
     llm_system_prompt: str = "You are a very sarcastic but helpful assistant."
 
+    # Speech-to-text: an OpenAI-compatible server (speaches / faster-whisper). Unset disables
+    # POST /api/transcribe.
+    stt_url: str | None = None
+    stt_model: str = "Systran/faster-distil-whisper-small.en"
+    stt_timeout: float = 120.0
+
     @field_validator("cors_origins", mode="before")
     @classmethod
     def split_origins(cls, v: object) -> object:

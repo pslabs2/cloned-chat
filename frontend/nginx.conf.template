@@ -1,6 +1,8 @@
 server {
     listen 8080;
     server_name _;
+    # Room for recorded audio sent to /api/transcribe
+    client_max_body_size 25m;
     root /usr/share/nginx/html;
 
     location /api/ {

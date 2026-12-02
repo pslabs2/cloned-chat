@@ -1,5 +1,6 @@
 import json
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
@@ -10,6 +11,7 @@ from langchain_core.tools import tool
 from app.config import Settings
 from app.llm import AgentProvider, EchoProvider, build_agent, build_chat_model, get_provider
 from app.main import app
+from app.stt import Transcriber, get_transcriber
 
 app.dependency_overrides[get_provider] = lambda: EchoProvider(delay=0)
 client = TestClient(app)
@@ -121,3 +123,42 @@ def test_build_chat_model_switches_provider_via_config(
 ) -> None:
     settings = Settings(llm_provider=provider, llm_model=model, llm_api_key="test-key")
     assert type(build_chat_model(settings)).__name__ == expected
+
+
+def _transcriber(handler) -> Transcriber:  # noqa: ANN001
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    return Transcriber("http://whisper:8000/", "test-model", client)
+
+
+def _post_audio(transcriber: Transcriber | None, audio: bytes = b"RIFF") -> httpx.Response:
+    app.dependency_overrides[get_transcriber] = lambda: transcriber
+    try:
+        return client.post("/api/transcribe", files={"file": ("rec.webm", audio, "audio/webm")})
+    finally:
+        del app.dependency_overrides[get_transcriber]
+
+
+def test_transcribe_forwards_audio_to_whisper() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"text": " hello world "})
+
+    res = _post_audio(_transcriber(handler), b"audio-bytes")
+    assert res.status_code == 200
+    assert res.json() == {"text": "hello world"}
+    assert str(seen[0].url) == "http://whisper:8000/v1/audio/transcriptions"
+    body = seen[0].read()
+    assert b'name="model"\r\n\r\ntest-model' in body
+    assert b'filename="rec.webm"' in body and b"audio-bytes" in body
+
+
+def test_transcribe_reports_whisper_errors() -> None:
+    res = _post_audio(_transcriber(lambda _: httpx.Response(500)))
+    assert res.status_code == 502
+
+
+def test_transcribe_unconfigured_or_empty() -> None:
+    assert _post_audio(None).status_code == 503
+    assert _post_audio(_transcriber(lambda _: httpx.Response(200)), b"").status_code == 400

@@ -44,3 +44,16 @@ export async function streamChat(
     }
   }
 }
+
+/** Sends recorded audio to the backend's Whisper proxy and returns the transcript. */
+export async function transcribe(audio: Blob): Promise<string> {
+  const ext = audio.type.includes('mp4') ? 'mp4' : audio.type.includes('ogg') ? 'ogg' : 'webm'
+  const body = new FormData()
+  body.append('file', audio, `recording.${ext}`)
+  const res = await fetch('/api/transcribe', { method: 'POST', body })
+  if (!res.ok) {
+    const detail = await res.json().then((d) => d.detail, () => null)
+    throw new Error(detail ?? `Transcription failed: ${res.status}`)
+  }
+  return (await res.json()).text
+}
