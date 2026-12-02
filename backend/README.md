@@ -15,6 +15,29 @@ uv run ruff check . && uv run ruff format .
 - `POST /api/chat` – body `{"messages": [{"role": "user", "content": "..."}]}`; streams
   Server-Sent Events: `token` (`{"content": "..."}`), `retract` (`{}`: discard the text
   streamed so far), `done`, `error` (`{"message": "..."}`).
+- `POST /api/transcribe` – multipart form with an audio `file` (≤ 25 MB, `STT_MAX_BYTES`);
+  returns `{"text": "..."}`. Forwards the audio to an OpenAI-compatible Whisper server's
+  `/v1/audio/transcriptions` (`STT_URL`, `STT_MODEL`). Returns `503` when `STT_URL` is unset
+  and `502` when the Whisper server fails.
+
+## Speech-to-text
+
+The composer's microphone button records audio in the browser and sends it to
+`/api/transcribe`; the transcript is appended to the message box for review before sending.
+In the homelab cluster, point the backend at the shared speaches server from
+[`pslabs2/infra`](https://github.com/pslabs2/infra):
+
+```bash
+STT_URL=http://whisper.whisper.svc.cluster.local:8000
+STT_MODEL=Systran/faster-distil-whisper-small.en
+```
+
+Locally, forward it to a port the backend isn't using and point `STT_URL` there:
+
+```bash
+kubectl --context k3d-homelab -n whisper port-forward svc/whisper 8001:8000
+STT_URL=http://localhost:8001 uv run uvicorn app.main:app --reload
+```
 
 ## LLM providers
 

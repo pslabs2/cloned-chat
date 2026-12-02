@@ -3,6 +3,9 @@ server {
     server_name _;
     root /usr/share/nginx/html;
 
+    # Voice recordings for /api/transcribe (nginx defaults to 1m); matches STT_MAX_BYTES.
+    client_max_body_size 25m;
+
     location /api/ {
         proxy_pass ${BACKEND_URL};
         proxy_http_version 1.1;
