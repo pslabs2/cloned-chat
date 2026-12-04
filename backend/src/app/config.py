@@ -13,12 +13,10 @@ class Settings(BaseSettings):
     git_sha: str = "dev"
     cors_origins: Annotated[list[str], NoDecode] = ["http://localhost:5173"]
 
-    # LLM: "echo" (offline default), "openai", "anthropic", "google_genai", "ollama", ...
-    llm_provider: str = "echo"
-    llm_model: str = ""
-    llm_base_url: str | None = None
-    # Optional; providers otherwise read their own env var (OPENAI_API_KEY, ...).
-    llm_api_key: SecretStr | None = None
+    # Models users can choose from, as comma-separated `provider:model` ids; the first is the
+    # default. Providers: "echo" (offline), "openai", "anthropic", "google_genai", "ollama", ...
+    # Credentials and endpoints come from each provider's own env vars (GOOGLE_API_KEY, ...).
+    llm_models: Annotated[list[str], NoDecode] = ["echo"]
     llm_temperature: float = 0.7
     # System prompt the agent prepends to every conversation; empty disables it.
     llm_system_prompt: str = "You are a very sarcastic but helpful assistant."
@@ -36,6 +34,26 @@ class Settings(BaseSettings):
     def split_origins(cls, v: object) -> object:
         if isinstance(v, str):
             return [o.strip() for o in v.split(",") if o.strip()]
+        return v
+
+    @field_validator("llm_models", mode="before")
+    @classmethod
+    def split_models(cls, v: object) -> object:
+        if isinstance(v, str):
+            v = [m.strip() for m in v.split(",") if m.strip()]
+        return v
+
+    @field_validator("llm_models")
+    @classmethod
+    def check_models(cls, v: list[str]) -> list[str]:
+        if not v:
+            raise ValueError("at least one model is required")
+        for model_id in v:
+            provider, _, name = model_id.partition(":")
+            if not provider or (provider != "echo" and not name):
+                raise ValueError(f"{model_id!r} is not a `provider:model` id")
+        if len(set(v)) != len(v):
+            raise ValueError("model ids must be unique")
         return v
 
 

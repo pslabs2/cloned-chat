@@ -4,7 +4,7 @@ FastAPI service managed with [uv](https://docs.astral.sh/uv/).
 
 ```bash
 uv sync
-uv run uvicorn app.main:app --reload   # http://localhost:8000/docs
+uv run uvicorn app.main:app --reload --env-file .env   # http://localhost:8000/docs
 uv run pytest
 uv run ruff check . && uv run ruff format .
 ```
@@ -12,7 +12,10 @@ uv run ruff check . && uv run ruff format .
 ## API
 
 - `GET /api/health` – health check
-- `POST /api/chat` – body `{"messages": [{"role": "user", "content": "..."}]}`; streams
+- `GET /api/models` – the models users can choose from:
+  `{"models": [{"id": "ollama:llama3.2", "provider": "ollama", "name": "llama3.2"}], "default": "ollama:llama3.2"}`
+- `POST /api/chat` – body `{"messages": [{"role": "user", "content": "..."}], "model": "ollama:llama3.2"}`
+  (`model` is optional and defaults to the first configured model; unknown ids get `422`); streams
   Server-Sent Events: `token` (`{"content": "..."}`), `retract` (`{}`: discard the text
   streamed so far), `done`, `error` (`{"message": "..."}`).
 - `WS /api/transcribe` – live transcription, relayed to the speaches realtime API at
@@ -48,21 +51,25 @@ STT_URL=http://localhost:8001 uv run uvicorn app.main:app --reload
 ## LLM providers
 
 `src/app/llm.py` is a provider-independent LLM service built on LangChain's
-`init_chat_model`. The chat endpoint only depends on `ChatProvider.stream`, so switching
-models is a config change (see `.env.example`):
+`init_chat_model`. `LLM_MODELS` lists the models users can pick from in the UI as
+comma-separated `provider:model` ids (the first is the default), e.g.
+`LLM_MODELS=google_genai:gemini-2.5-flash,ollama:llama3.2:3b`. Each model's provider is
+built on first use and cached; the chat endpoint only depends on `ChatProvider.stream`.
 
-| Provider          | `LLM_PROVIDER` | Example `LLM_MODEL` | Credentials / endpoint                  |
-| ----------------- | -------------- | ------------------- | --------------------------------------- |
-| Offline (default) | `echo`         | –                   | none                                    |
-| OpenAI            | `openai`       | `gpt-4o-mini`       | `OPENAI_API_KEY`                        |
-| Anthropic         | `anthropic`    | `claude-sonnet-4-5` | `ANTHROPIC_API_KEY`                     |
-| Gemini            | `google_genai` | `gemini-2.5-flash`  | `GOOGLE_API_KEY`                        |
-| Ollama (local)    | `ollama`       | `llama3.2`          | `LLM_BASE_URL=http://localhost:11434`   |
-| OpenAI-compatible | `openai`       | served model name   | `LLM_BASE_URL=http://localhost:8001/v1` |
+| Provider          | Example id                      | Credentials / endpoint                    |
+| ----------------- | ------------------------------- | ----------------------------------------- |
+| Offline (default) | `echo`                          | none                                      |
+| OpenAI            | `openai:gpt-4o-mini`            | `OPENAI_API_KEY`                          |
+| Anthropic         | `anthropic:claude-sonnet-4-5`   | `ANTHROPIC_API_KEY`                       |
+| Gemini            | `google_genai:gemini-2.5-flash` | `GOOGLE_API_KEY`                          |
+| Ollama (local)    | `ollama:llama3.2:3b`            | `OLLAMA_HOST=http://localhost:11434`      |
+| OpenAI-compatible | `openai:<served model name>`    | `OPENAI_BASE_URL=http://localhost:8001/v1` |
 
-`LLM_API_KEY` optionally overrides the provider's own key variable; `LLM_TEMPERATURE`
-defaults to `0.7`; `LLM_SYSTEM_PROMPT` sets the agent's system prompt (empty disables it). Local OpenAI-compatible servers (vLLM, LM Studio, llama.cpp) usually
-accept any non-empty key.
+Credentials and endpoints are read by each provider from its own env vars; locally, put them
+in `.env` and start uvicorn with `--env-file .env`. A model whose credentials are missing
+still shows up in the list and reports the error when chosen. `LLM_TEMPERATURE` defaults
+to `0.7`; `LLM_SYSTEM_PROMPT` sets the agent's system prompt (empty disables it). Local
+OpenAI-compatible servers (vLLM, LM Studio, llama.cpp) usually accept any non-empty key.
 
 ## Orchestration
 
