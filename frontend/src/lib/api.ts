@@ -44,16 +44,3 @@ export async function streamChat(
     }
   }
 }
-
-/** Uploads recorded audio and returns Whisper's transcript. */
-export async function transcribeAudio(audio: Blob, signal?: AbortSignal): Promise<string> {
-  const ext = audio.type.includes('mp4') ? 'mp4' : audio.type.includes('ogg') ? 'ogg' : 'webm'
-  const body = new FormData()
-  body.append('file', audio, `recording.${ext}`)
-  const res = await fetch('/api/transcribe', { method: 'POST', body, signal })
-  if (!res.ok) {
-    const detail = await res.json().then((d) => d?.detail, () => null)
-    throw new Error(typeof detail === 'string' ? detail : `Transcription failed: ${res.status}`)
-  }
-  return ((await res.json()) as { text: string }).text
-}

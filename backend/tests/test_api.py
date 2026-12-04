@@ -1,6 +1,5 @@
 import json
 
-import httpx
 import pytest
 from fastapi.testclient import TestClient
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
@@ -8,10 +7,9 @@ from langchain_core.messages import AIMessage, AIMessageChunk, SystemMessage, To
 from langchain_core.outputs import ChatGenerationChunk
 from langchain_core.tools import tool
 
-from app.config import Settings, get_settings
+from app.config import Settings
 from app.llm import AgentProvider, EchoProvider, build_agent, build_chat_model, get_provider
 from app.main import app
-from app.routers.transcribe import get_stt_client
 
 app.dependency_overrides[get_provider] = lambda: EchoProvider(delay=0)
 client = TestClient(app)
@@ -123,40 +121,3 @@ def test_build_chat_model_switches_provider_via_config(
 ) -> None:
     settings = Settings(llm_provider=provider, llm_model=model, llm_api_key="test-key")
     assert type(build_chat_model(settings)).__name__ == expected
-
-
-def _transcribe(settings: Settings, handler) -> httpx.Response:  # noqa: ANN001
-    async def stt_client():  # noqa: ANN202
-        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
-            yield c
-
-    app.dependency_overrides[get_settings] = lambda: settings
-    app.dependency_overrides[get_stt_client] = stt_client
-    try:
-        return client.post("/api/transcribe", files={"file": ("a.webm", b"audio", "audio/webm")})
-    finally:
-        del app.dependency_overrides[get_settings], app.dependency_overrides[get_stt_client]
-
-
-def test_transcribe_forwards_audio_to_whisper() -> None:
-    seen: list[httpx.Request] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        seen.append(request)
-        return httpx.Response(200, json={"text": " hello world "})
-
-    settings = Settings(stt_url="http://whisper:8000/", stt_model="whisper-x")
-    res = _transcribe(settings, handler)
-    assert res.status_code == 200 and res.json() == {"text": "hello world"}
-    assert str(seen[0].url) == "http://whisper:8000/v1/audio/transcriptions"
-    body = seen[0].read()
-    assert b'name="model"\r\n\r\nwhisper-x' in body and b"audio" in body
-
-
-def test_transcribe_requires_stt_url() -> None:
-    assert _transcribe(Settings(stt_url=""), lambda r: httpx.Response(200)).status_code == 503
-
-
-def test_transcribe_reports_whisper_errors() -> None:
-    res = _transcribe(Settings(stt_url="http://whisper:8000"), lambda r: httpx.Response(500))
-    assert res.status_code == 502

@@ -14,9 +14,11 @@ export function Composer({ onSend, onStop, isStreaming }: Props) {
     [],
   )
   const mic = useTranscribe(appendTranscript)
+  const connecting = mic.status === 'connecting'
   const recording = mic.status === 'recording'
-  const transcribing = mic.status === 'transcribing'
-  const micLabel = recording ? 'Stop recording' : transcribing ? 'Transcribing…' : 'Transcribe voice'
+  const finishing = mic.status === 'finishing'
+  const micActive = connecting || recording
+  const micLabel = micActive ? 'Stop recording' : finishing ? 'Transcribing…' : 'Transcribe voice'
 
   const submit = (e?: FormEvent) => {
     e?.preventDefault()
@@ -41,7 +43,13 @@ export function Composer({ onSend, onStop, isStreaming }: Props) {
           onChange={(e) => setValue(e.target.value)}
           onKeyDown={onKeyDown}
           placeholder={
-            recording ? 'Listening…' : transcribing ? 'Transcribing…' : 'Message the assistant…'
+            connecting
+              ? 'Connecting…'
+              : recording
+                ? 'Listening…'
+                : finishing
+                  ? 'Transcribing…'
+                  : 'Message the assistant…'
           }
           rows={1}
           aria-label="Message"
@@ -51,13 +59,13 @@ export function Composer({ onSend, onStop, isStreaming }: Props) {
           <button
             type="button"
             className={`mic${recording ? ' recording' : ''}`}
-            onClick={recording ? mic.stop : mic.start}
-            disabled={transcribing}
+            onClick={micActive ? mic.stop : mic.start}
+            disabled={finishing}
             aria-label={micLabel}
-            aria-pressed={recording}
+            aria-pressed={micActive}
             title={micLabel}
           >
-            {transcribing ? <span className="spinner" aria-hidden /> : <MicIcon />}
+            {connecting || finishing ? <span className="spinner" aria-hidden /> : <MicIcon />}
           </button>
         )}
         {isStreaming ? (
