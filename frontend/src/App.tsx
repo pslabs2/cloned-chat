@@ -1,5 +1,6 @@
 import { Composer } from './components/Composer'
 import { MessageList } from './components/MessageList'
+import { VersionInfo } from './components/VersionInfo'
 import { useChat } from './lib/useChat'
 
 export default function App() {
@@ -9,6 +10,7 @@ export default function App() {
     <div className="app">
       <header className="header">
         <span className="brand">Chat</span>
+        <VersionInfo />
         <button className="ghost" onClick={reset} disabled={messages.length === 0}>
           New chat
         </button>

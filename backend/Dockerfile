@@ -21,6 +21,10 @@ COPY . .
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked
 
+# Declared late so a new commit doesn't invalidate the dependency layers.
+ARG GIT_SHA=dev
+ENV GIT_SHA=${GIT_SHA}
+
 # Numeric, so Kubernetes can verify runAsNonRoot (65534 = nobody).
 USER 65534:65534
 EXPOSE 8000

@@ -6,6 +6,8 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci
 COPY . .
+ARG GIT_SHA=dev
+ENV VITE_GIT_SHA=${GIT_SHA}
 RUN npm run build
 
 # Runs as a non-root user (101) on 8080, so it works under runAsNonRoot.

@@ -13,6 +13,17 @@ interface StreamHandlers {
   signal?: AbortSignal
 }
 
+export interface ApiVersion {
+  version: string
+  commit: string
+}
+
+export async function fetchApiVersion(signal?: AbortSignal): Promise<ApiVersion> {
+  const res = await fetch('/api/version', { signal })
+  if (!res.ok) throw new Error(`Request failed: ${res.status}`)
+  return res.json()
+}
+
 /** POSTs the conversation and consumes the server-sent event stream. */
 export async function streamChat(
   messages: Pick<Message, 'role' | 'content'>[],
