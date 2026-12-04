@@ -9,7 +9,7 @@ function Commit({ label, sha }: { label: string; sha: string }) {
   return (
     <span>
       {label}{' '}
-      {short === sha ? (
+      {!/^[0-9a-f]{7,40}$/.test(sha) ? (
         <code>{sha}</code>
       ) : (
         <a href={`${REPO_URL}/commit/${sha}`} target="_blank" rel="noreferrer" title={sha}>
