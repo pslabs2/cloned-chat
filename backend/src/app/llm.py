@@ -1,17 +1,18 @@
 """Provider-independent LLM service, orchestrated by a LangChain agent.
 
-The app only depends on `ChatProvider.stream`. `get_provider` picks the backend from
-settings, so switching between Gemini, OpenAI, Anthropic or a local model is a config
-change (`LLM_PROVIDER`, `LLM_MODEL`, `LLM_BASE_URL`), not a code change.
+The app only depends on `ChatProvider.stream`. `ModelRegistry` holds the models users may
+choose from (`LLM_MODELS`, e.g. `google_genai:gemini-2.5-flash,ollama:llama3.2`) and builds
+a provider for each on first use, so offering Gemini, OpenAI, Anthropic or a local model is
+a config change, not a code change.
 
 Requests run through a LangChain agent (`create_agent`, built on LangGraph), which owns
 the system prompt and the model <-> tool loop; only the model's text is streamed out.
 """
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
-from functools import lru_cache
+from functools import lru_cache, partial
 from typing import Protocol
 
 from langchain.agents import create_agent
@@ -98,19 +99,15 @@ class AgentProvider:
                 yield text
 
 
-def build_chat_model(settings: Settings) -> BaseChatModel:
-    """Build a chat model for `settings.llm_provider`.
+def build_chat_model(provider: str, model: str, settings: Settings) -> BaseChatModel:
+    """Build a chat model with any provider supported by `init_chat_model`.
 
-    Any provider supported by `init_chat_model` works, e.g. `openai`, `anthropic`,
-    `google_genai` (Gemini) or `ollama` (local). For OpenAI-compatible local servers
-    (vLLM, LM Studio, llama.cpp) use `openai` with `LLM_BASE_URL`.
+    E.g. `openai`, `anthropic`, `google_genai` (Gemini) or `ollama` (local). Each provider
+    reads its credentials and endpoint from its own env vars (`OPENAI_API_KEY`,
+    `OPENAI_BASE_URL`, `GOOGLE_API_KEY`, `OLLAMA_HOST`, ...); for OpenAI-compatible local
+    servers (vLLM, LM Studio, llama.cpp) use `openai` with `OPENAI_BASE_URL`.
     """
-    kwargs: dict = {"temperature": settings.llm_temperature}
-    if settings.llm_base_url:
-        kwargs["base_url"] = settings.llm_base_url
-    if settings.llm_api_key:
-        kwargs["api_key"] = settings.llm_api_key.get_secret_value()
-    return init_chat_model(settings.llm_model, model_provider=settings.llm_provider, **kwargs)
+    return init_chat_model(model, model_provider=provider, temperature=settings.llm_temperature)
 
 
 def build_agent(
@@ -119,9 +116,44 @@ def build_agent(
     return create_agent(model, tools=tools, system_prompt=settings.llm_system_prompt or None)
 
 
-@lru_cache
-def get_provider() -> ChatProvider:
-    settings = get_settings()
-    if settings.llm_provider == "echo":
+def build_provider(model_id: str, settings: Settings) -> ChatProvider:
+    provider, _, model = model_id.partition(":")
+    if provider == "echo":
         return EchoProvider()
-    return AgentProvider(build_agent(build_chat_model(settings), settings))
+    return AgentProvider(build_agent(build_chat_model(provider, model, settings), settings))
+
+
+class UnknownModelError(LookupError):
+    pass
+
+
+class ModelRegistry:
+    """The models users can choose from, each built into a cached provider on first use."""
+
+    def __init__(self, model_ids: list[str], build: Callable[[str], ChatProvider]) -> None:
+        self.model_ids = model_ids
+        self._build = build
+        self._providers: dict[str, ChatProvider] = {}
+
+    @property
+    def default(self) -> str:
+        return self.model_ids[0]
+
+    def resolve(self, model_id: str | None) -> str:
+        """Return `model_id`, or the default when it's unset; raise if it isn't offered."""
+        if model_id is None:
+            return self.default
+        if model_id not in self.model_ids:
+            raise UnknownModelError(model_id)
+        return model_id
+
+    def get(self, model_id: str) -> ChatProvider:
+        if model_id not in self._providers:
+            self._providers[model_id] = self._build(self.resolve(model_id))
+        return self._providers[model_id]
+
+
+@lru_cache
+def get_registry() -> ModelRegistry:
+    settings = get_settings()
+    return ModelRegistry(settings.llm_models, partial(build_provider, settings=settings))

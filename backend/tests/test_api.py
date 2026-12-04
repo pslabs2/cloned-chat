@@ -8,10 +8,29 @@ from langchain_core.outputs import ChatGenerationChunk
 from langchain_core.tools import tool
 
 from app.config import Settings
-from app.llm import AgentProvider, EchoProvider, build_agent, build_chat_model, get_provider
+from app.llm import (
+    AgentProvider,
+    ChatProvider,
+    EchoProvider,
+    ModelRegistry,
+    build_agent,
+    build_chat_model,
+    get_registry,
+)
 from app.main import app
 
-app.dependency_overrides[get_provider] = lambda: EchoProvider(delay=0)
+
+def _use_providers(providers: dict[str, ChatProvider]) -> None:
+    app.dependency_overrides[get_registry] = lambda: ModelRegistry(
+        list(providers), providers.__getitem__
+    )
+
+
+def _use_echo() -> None:
+    _use_providers({"echo": EchoProvider(delay=0)})
+
+
+_use_echo()
 client = TestClient(app)
 
 
@@ -44,6 +63,76 @@ def test_chat_rejects_empty_messages() -> None:
     assert client.post("/api/chat", json={"messages": []}).status_code == 422
 
 
+class _ReplyProvider:
+    def __init__(self, reply: str) -> None:
+        self.reply = reply
+
+    async def stream(self, messages):  # noqa: ANN001, ANN201
+        yield self.reply
+
+
+def test_models_lists_configured_models_with_default_first() -> None:
+    _use_providers(
+        {"google_genai:gemini-2.5-flash": EchoProvider(), "ollama:llama3.2:3b": EchoProvider()}
+    )
+    try:
+        res = client.get("/api/models").json()
+    finally:
+        _use_echo()
+    assert res == {
+        "models": [
+            {
+                "id": "google_genai:gemini-2.5-flash",
+                "provider": "google_genai",
+                "name": "gemini-2.5-flash",
+            },
+            {"id": "ollama:llama3.2:3b", "provider": "ollama", "name": "llama3.2:3b"},
+        ],
+        "default": "google_genai:gemini-2.5-flash",
+    }
+
+
+@pytest.mark.parametrize(("model", "reply"), [(None, "from a"), ("b:2", "from b")])
+def test_chat_uses_requested_model_or_default(model: str | None, reply: str) -> None:
+    _use_providers({"a:1": _ReplyProvider("from a"), "b:2": _ReplyProvider("from b")})
+    try:
+        body = {"messages": [{"role": "user", "content": "hi"}], "model": model}
+        res = client.post("/api/chat", json=body)
+    finally:
+        _use_echo()
+    assert json.dumps({"content": reply}) in res.text
+
+
+def test_chat_rejects_unknown_model() -> None:
+    body = {"messages": [{"role": "user", "content": "hi"}], "model": "openai:gpt-4o"}
+    res = client.post("/api/chat", json=body)
+    assert res.status_code == 422
+    assert res.json() == {"detail": "Unknown model: openai:gpt-4o"}
+
+
+def test_chat_reports_provider_build_failure_as_error_event() -> None:
+    def build(model_id: str) -> ChatProvider:
+        raise ValueError("GOOGLE_API_KEY is not set")
+
+    app.dependency_overrides[get_registry] = lambda: ModelRegistry(["google_genai:x"], build)
+    try:
+        res = client.post("/api/chat", json={"messages": [{"role": "user", "content": "hi"}]})
+    finally:
+        _use_echo()
+    assert res.text == 'event: error\ndata: {"message": "GOOGLE_API_KEY is not set"}\n\n'
+
+
+def test_models_setting_parses_comma_list() -> None:
+    settings = Settings(llm_models=" google_genai:gemini-2.5-flash , ollama:llama3.2:3b,echo")
+    assert settings.llm_models == ["google_genai:gemini-2.5-flash", "ollama:llama3.2:3b", "echo"]
+
+
+@pytest.mark.parametrize("value", ["", "ollama", "ollama:", ":llama3.2", "echo,echo"])
+def test_models_setting_rejects_invalid_ids(value: str) -> None:
+    with pytest.raises(ValueError):
+        Settings(llm_models=value)
+
+
 class _ToolFakeModel(GenericFakeChatModel):
     """Fake chat model that records its inputs and supports tool calling."""
 
@@ -68,11 +157,11 @@ class _ToolFakeModel(GenericFakeChatModel):
 
 
 def _stream_events(provider: AgentProvider) -> list[tuple[str, dict]]:
-    app.dependency_overrides[get_provider] = lambda: provider
+    _use_providers({"fake:model": provider})
     try:
         res = client.post("/api/chat", json={"messages": [{"role": "user", "content": "hi"}]})
     finally:
-        app.dependency_overrides[get_provider] = lambda: EchoProvider(delay=0)
+        _use_echo()
     assert res.text.rstrip().endswith("event: done\ndata: {}")
     frames = [f.split("\n") for f in res.text.strip().split("\n\n")]
     return [(e.removeprefix("event: "), json.loads(d.removeprefix("data: "))) for e, d in frames]
@@ -129,8 +218,9 @@ def test_agent_runs_tool_calls_before_answering() -> None:
         ("ollama", "llama3.2", "ChatOllama"),
     ],
 )
-def test_build_chat_model_switches_provider_via_config(
-    provider: str, model: str, expected: str
+def test_build_chat_model_switches_provider(
+    provider: str, model: str, expected: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    settings = Settings(llm_provider=provider, llm_model=model, llm_api_key="test-key")
-    assert type(build_chat_model(settings)).__name__ == expected
+    for var in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GOOGLE_API_KEY"):
+        monkeypatch.setenv(var, "test-key")
+    assert type(build_chat_model(provider, model, Settings())).__name__ == expected
