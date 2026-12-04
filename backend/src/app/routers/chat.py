@@ -2,42 +2,26 @@ import json
 from collections.abc import AsyncIterator
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 
-from ..llm import ModelRegistry, Retract, UnknownModelError, get_registry
-from ..schemas import ChatRequest, ModelInfo, ModelList
+from ..llm import ChatProvider, Retract, get_provider
+from ..schemas import ChatRequest
 
 router = APIRouter(prefix="/api", tags=["chat"])
-
-Registry = Annotated[ModelRegistry, Depends(get_registry)]
 
 
 def _sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data)}\n\n"
 
 
-@router.get("/models")
-async def list_models(registry: Registry) -> ModelList:
-    models = []
-    for model_id in registry.model_ids:
-        provider, _, name = model_id.partition(":")
-        models.append(ModelInfo(id=model_id, provider=provider, name=name or provider))
-    return ModelList(models=models, default=registry.default)
-
-
 @router.post("/chat")
-async def chat(req: ChatRequest, registry: Registry) -> StreamingResponse:
-    try:
-        model_id = registry.resolve(req.model)
-    except UnknownModelError:
-        raise HTTPException(422, f"Unknown model: {req.model}") from None
-
+async def chat(
+    req: ChatRequest, provider: Annotated[ChatProvider, Depends(get_provider)]
+) -> StreamingResponse:
     async def events() -> AsyncIterator[str]:
         try:
-            # Built here so a misconfigured provider (e.g. missing API key) surfaces as an
-            # `error` event like any other provider failure.
-            async for item in registry.get(model_id).stream(req.messages):
+            async for item in provider.stream(req.messages):
                 if isinstance(item, Retract):
                     yield _sse("retract", {})
                 else:

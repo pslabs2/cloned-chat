@@ -1,8 +1,7 @@
 import { useCallback, useRef, useState } from 'react'
 import { streamChat, type Message } from './api'
 
-/** `model` is sent with each request; `undefined` lets the server use its default. */
-export function useChat(model?: string) {
+export function useChat() {
   const [messages, setMessages] = useState<Message[]>([])
   const [isStreaming, setIsStreaming] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -25,7 +24,6 @@ export function useChat(model?: string) {
       try {
         await streamChat(
           history.map(({ role, content }) => ({ role, content })),
-          model,
           {
             signal: controller.signal,
             onToken: (token) =>
@@ -45,7 +43,7 @@ export function useChat(model?: string) {
         abortRef.current = null
       }
     },
-    [messages, isStreaming, model],
+    [messages, isStreaming],
   )
 
   const stop = useCallback(() => abortRef.current?.abort(), [])
