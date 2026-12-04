@@ -73,7 +73,7 @@ class _ReplyProvider:
 
 def test_models_lists_configured_models_with_default_first() -> None:
     _use_providers(
-        {"google_genai:gemini-2.5-flash": EchoProvider(), "ollama:llama3.2:3b": EchoProvider()}
+        {"google_genai:gemini-3.5-flash-lite": EchoProvider(), "ollama:llama3.2:3b": EchoProvider()}
     )
     try:
         res = client.get("/api/models").json()
@@ -82,13 +82,13 @@ def test_models_lists_configured_models_with_default_first() -> None:
     assert res == {
         "models": [
             {
-                "id": "google_genai:gemini-2.5-flash",
+                "id": "google_genai:gemini-3.5-flash-lite",
                 "provider": "google_genai",
-                "name": "gemini-2.5-flash",
+                "name": "gemini-3.5-flash-lite",
             },
             {"id": "ollama:llama3.2:3b", "provider": "ollama", "name": "llama3.2:3b"},
         ],
-        "default": "google_genai:gemini-2.5-flash",
+        "default": "google_genai:gemini-3.5-flash-lite",
     }
 
 
@@ -123,8 +123,8 @@ def test_chat_reports_provider_build_failure_as_error_event() -> None:
 
 
 def test_models_setting_parses_comma_list() -> None:
-    settings = Settings(llm_models=" google_genai:gemini-2.5-flash , ollama:llama3.2:3b,echo")
-    assert settings.llm_models == ["google_genai:gemini-2.5-flash", "ollama:llama3.2:3b", "echo"]
+    settings = Settings(llm_models=" google_genai:gemini-3.5-flash-lite , ollama:llama3.2:3b,echo")
+    assert settings.llm_models == ["google_genai:gemini-3.5-flash-lite", "ollama:llama3.2:3b", "echo"]
 
 
 @pytest.mark.parametrize("value", ["", "ollama", "ollama:", ":llama3.2", "echo,echo"])
@@ -214,7 +214,7 @@ def test_agent_runs_tool_calls_before_answering() -> None:
     [
         ("openai", "gpt-4o-mini", "ChatOpenAI"),
         ("anthropic", "claude-sonnet-4-5", "ChatAnthropic"),
-        ("google_genai", "gemini-2.5-flash", "ChatGoogleGenerativeAI"),
+        ("google_genai", "gemini-3.5-flash-lite", "ChatGoogleGenerativeAI"),
         ("ollama", "llama3.2", "ChatOllama"),
     ],
 )
