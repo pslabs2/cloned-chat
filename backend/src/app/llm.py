@@ -1,7 +1,7 @@
 """Provider-independent LLM service, orchestrated by a LangChain agent.
 
 The app only depends on `ChatProvider.stream`. `ModelRegistry` holds the models users may
-choose from (`LLM_MODELS`, e.g. `google_genai:gemini-2.5-flash,ollama:llama3.2`) and builds
+choose from (`LLM_MODELS`, e.g. `google_genai:gemini-3.5-flash-lite,ollama:llama3.2`) and builds
 a provider for each on first use, so offering Gemini, OpenAI, Anthropic or a local model is
 a config change, not a code change.
 

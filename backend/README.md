@@ -53,7 +53,7 @@ STT_URL=http://localhost:8001 uv run uvicorn app.main:app --reload
 `src/app/llm.py` is a provider-independent LLM service built on LangChain's
 `init_chat_model`. `LLM_MODELS` lists the models users can pick from in the UI as
 comma-separated `provider:model` ids (the first is the default), e.g.
-`LLM_MODELS=google_genai:gemini-2.5-flash,ollama:llama3.2:3b`. Each model's provider is
+`LLM_MODELS=google_genai:gemini-3.5-flash-lite,ollama:llama3.2:3b`. Each model's provider is
 built on first use and cached; the chat endpoint only depends on `ChatProvider.stream`.
 
 | Provider          | Example id                      | Credentials / endpoint                    |
@@ -61,7 +61,7 @@ built on first use and cached; the chat endpoint only depends on `ChatProvider.s
 | Offline (default) | `echo`                          | none                                      |
 | OpenAI            | `openai:gpt-4o-mini`            | `OPENAI_API_KEY`                          |
 | Anthropic         | `anthropic:claude-sonnet-4-5`   | `ANTHROPIC_API_KEY`                       |
-| Gemini            | `google_genai:gemini-2.5-flash` | `GOOGLE_API_KEY`                          |
+| Gemini            | `google_genai:gemini-3.5-flash-lite` | `GOOGLE_API_KEY`                          |
 | Ollama (local)    | `ollama:llama3.2:3b`            | `OLLAMA_HOST=http://localhost:11434`      |
 | OpenAI-compatible | `openai:<served model name>`    | `OPENAI_BASE_URL=http://localhost:8001/v1` |
 
