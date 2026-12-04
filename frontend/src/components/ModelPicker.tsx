@@ -16,7 +16,7 @@ interface Props {
 }
 
 export function ModelPicker({ models, selected, onSelect, disabled }: Props) {
-  if (models.length < 2) return null
+  if (models.length === 0) return null
   return (
     <select
       className="model-picker"
