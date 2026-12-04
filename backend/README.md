@@ -15,21 +15,27 @@ uv run ruff check . && uv run ruff format .
 - `POST /api/chat` – body `{"messages": [{"role": "user", "content": "..."}]}`; streams
   Server-Sent Events: `token` (`{"content": "..."}`), `retract` (`{}`: discard the text
   streamed so far), `done`, `error` (`{"message": "..."}`).
-- `POST /api/transcribe` – multipart form with an audio `file` (≤ 25 MB, `STT_MAX_BYTES`);
-  returns `{"text": "..."}`. Forwards the audio to an OpenAI-compatible Whisper server's
-  `/v1/audio/transcriptions` (`STT_URL`, `STT_MODEL`). Returns `503` when `STT_URL` is unset
-  and `502` when the Whisper server fails.
+- `WS /api/transcribe` – live transcription, relayed to the speaches realtime API at
+  `STT_URL` (`/v1/realtime`, `STT_MODEL`, `STT_LANGUAGE`). The client sends binary frames of
+  16-bit little-endian, 24 kHz mono PCM (≤ 48,000 bytes each), then `{"type": "stop"}`. The
+  server sends `{"type": "ready"}`, `{"type": "speech_started"}`, and
+  `{"type": "transcript", "text": "..."}` after each spoken phrase, then closes with `1000`
+  once the last phrase is transcribed. Error close codes: `4400` invalid audio, `4502`
+  speech-to-text failed or unreachable, `4503` `STT_URL` unset. Browser connections whose
+  `Origin` isn't in `CORS_ORIGINS` are rejected with `403`.
 
 ## Speech-to-text
 
-The composer's microphone button records audio in the browser and sends it to
-`/api/transcribe`; the transcript is appended to the message box for review before sending.
+The composer's microphone button streams microphone audio to `/api/transcribe`; each phrase
+is appended to the message box as soon as you pause, for review before sending.
 In the homelab cluster, point the backend at the shared speaches server from
 [`pslabs2/infra`](https://github.com/pslabs2/infra):
 
 ```bash
 STT_URL=http://whisper.whisper.svc.cluster.local:8000
 STT_MODEL=Systran/faster-distil-whisper-small.en
+# The public frontend origin; required even when nginx serves the app from the same origin.
+CORS_ORIGINS=https://my-app.example.com
 ```
 
 Locally, forward it to a port the backend isn't using and point `STT_URL` there:

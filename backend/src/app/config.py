@@ -23,13 +23,13 @@ class Settings(BaseSettings):
     # System prompt the agent prepends to every conversation; empty disables it.
     llm_system_prompt: str = "You are a very sarcastic but helpful assistant."
 
-    # Speech-to-text: base URL of an OpenAI-compatible server (e.g. speaches/faster-whisper).
-    # Empty disables POST /api/transcribe.
+    # Speech-to-text: base URL of a speaches server; live transcription uses its realtime API.
+    # Empty disables WS /api/transcribe.
     stt_url: str = ""
     stt_model: str = "Systran/faster-distil-whisper-small.en"
+    # Spoken language hint (ISO 639-1); empty lets the model detect it.
+    stt_language: str = "en"
     stt_api_key: SecretStr | None = None
-    stt_timeout: float = 120.0
-    stt_max_bytes: int = 25 * 1024 * 1024
 
     @field_validator("cors_origins", mode="before")
     @classmethod

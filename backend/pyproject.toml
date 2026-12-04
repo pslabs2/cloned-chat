@@ -6,7 +6,6 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.165.0",
-    "httpx>=0.28.1",
     "langchain>=1.5.2",
     "langchain-anthropic>=1.7.13",
     "langchain-google-genai>=4.5.3",
@@ -14,8 +13,8 @@ dependencies = [
     "langchain-openai>=1.8.5",
     "langgraph>=1.2.25",
     "pydantic-settings>=2.16.3",
-    "python-multipart>=0.0.34",
     "uvicorn[standard]>=0.54.0",
+    "websockets>=15",
 ]
 
 [tool.uv.build-backend]

@@ -6,7 +6,8 @@ export default defineConfig({
   plugins: [react()],
   server: {
     proxy: {
-      '/api': 'http://localhost:8000',
+      // ws: live transcription streams audio over a WebSocket at /api/transcribe.
+      '/api': { target: 'http://localhost:8000', ws: true },
     },
   },
 })
