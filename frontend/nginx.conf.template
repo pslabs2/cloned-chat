@@ -32,7 +32,10 @@ server {
         try_files $uri =404;
     }
 
+    # Revalidate index.html on every load so a new deploy's hashed bundles are picked up
+    # instead of a heuristically cached page pointing at the previous build.
     location / {
+        add_header Cache-Control "no-cache";
         try_files $uri $uri/ /index.html;
     }
 }
