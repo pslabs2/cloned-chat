@@ -84,7 +84,15 @@ export function startLiveTranscription({
     // The recorder outputs silence; connecting it keeps it processing in every browser.
     context.createMediaStreamSource(stream).connect(recorder)
     recorder.connect(context.destination)
-    context.resume().then(onRecording, () => finish(DEFAULT_ERROR))
+    // stop() or finish() may run while resuming; only report on a session still recording.
+    context.resume().then(
+      () => {
+        if (phase === 'recording') onRecording()
+      },
+      () => {
+        if (phase === 'recording') finish(DEFAULT_ERROR)
+      },
+    )
   }
 
   socket.onmessage = (event: MessageEvent<ArrayBuffer | string>) => {

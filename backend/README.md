@@ -21,7 +21,8 @@ uv run ruff check . && uv run ruff format .
   server sends `{"type": "ready"}`, `{"type": "speech_started"}`, and
   `{"type": "transcript", "text": "..."}` after each spoken phrase, then closes with `1000`
   once the last phrase is transcribed. Error close codes: `4400` invalid audio, `4502`
-  speech-to-text failed or unreachable, `4503` `STT_URL` unset.
+  speech-to-text failed or unreachable, `4503` `STT_URL` unset. Browser connections whose
+  `Origin` isn't in `CORS_ORIGINS` are rejected with `403`.
 
 ## Speech-to-text
 
@@ -33,6 +34,8 @@ In the homelab cluster, point the backend at the shared speaches server from
 ```bash
 STT_URL=http://whisper.whisper.svc.cluster.local:8000
 STT_MODEL=Systran/faster-distil-whisper-small.en
+# The public frontend origin; required even when nginx serves the app from the same origin.
+CORS_ORIGINS=https://my-app.example.com
 ```
 
 Locally, forward it to a port the backend isn't using and point `STT_URL` there:

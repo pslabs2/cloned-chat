@@ -166,6 +166,19 @@ async def relay(ws: WebSocket, settings: Settings) -> None:
             await asyncio.gather(audio, events, return_exceptions=True)
 
 
+def is_trusted_origin(origin: str | None, settings: Settings) -> bool:
+    """CORS doesn't apply to WebSockets, so cross-site browser connections are rejected here.
+
+    Browsers always send Origin on WebSocket handshakes; a missing one is a non-browser client,
+    which can't act on behalf of a visitor. Origins are matched against CORS_ORIGINS rather than
+    the Host header, which DNS rebinding could make match.
+    """
+    if origin is None:
+        return True
+    allowed = {o.rstrip("/").lower() for o in settings.cors_origins}
+    return "*" in allowed or origin.lower() in allowed
+
+
 async def close(ws: WebSocket, code: int = 1000, reason: str = "") -> None:
     # The browser may already be gone.
     with contextlib.suppress(RuntimeError, OSError, WebSocketDisconnect):
@@ -174,6 +187,10 @@ async def close(ws: WebSocket, code: int = 1000, reason: str = "") -> None:
 
 @router.websocket("/transcribe")
 async def transcribe(ws: WebSocket, settings: Annotated[Settings, Depends(get_settings)]) -> None:
+    if not is_trusted_origin(ws.headers.get("origin"), settings):
+        # Closing before accepting rejects the handshake with 403.
+        await ws.close(code=1008)
+        return
     # Accept before rejecting so the browser receives the close code.
     await ws.accept()
     if not settings.stt_url:

@@ -186,6 +186,28 @@ def test_transcribe_rejects_unavailable_server(stt_url: str, expected: int) -> N
         assert close_code(ws) == expected
 
 
+def test_transcribe_rejects_untrusted_origin(speaches: FakeSpeaches) -> None:
+    use_settings(stt_url=speaches.url, cors_origins=["https://app.example.com"])
+
+    with pytest.raises(WebSocketDisconnect) as rejected:
+        with TestClient(app).websocket_connect(
+            "/api/transcribe", headers={"Origin": "https://evil.example.com"}
+        ):
+            pass
+    assert rejected.value.code == 1008
+    # No upstream session is opened with the server's credentials.
+    assert speaches.paths == []
+
+
+def test_transcribe_accepts_trusted_origin(speaches: FakeSpeaches) -> None:
+    use_settings(stt_url=speaches.url, cors_origins=["https://App.example.com/"])
+
+    with TestClient(app).websocket_connect(
+        "/api/transcribe", headers={"Origin": "https://app.example.com"}
+    ) as ws:
+        assert ws.receive_json() == {"type": "ready"}
+
+
 def test_transcribe_rejects_invalid_audio(speaches: FakeSpeaches) -> None:
     use_settings(stt_url=speaches.url)
 
