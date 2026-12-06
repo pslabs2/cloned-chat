@@ -124,7 +124,11 @@ def test_chat_reports_provider_build_failure_as_error_event() -> None:
 
 def test_models_setting_parses_comma_list() -> None:
     settings = Settings(llm_models=" google_genai:gemini-3.5-flash-lite , ollama:llama3.2:3b,echo")
-    assert settings.llm_models == ["google_genai:gemini-3.5-flash-lite", "ollama:llama3.2:3b", "echo"]
+    assert settings.llm_models == [
+        "google_genai:gemini-3.5-flash-lite",
+        "ollama:llama3.2:3b",
+        "echo",
+    ]
 
 
 @pytest.mark.parametrize("value", ["", "ollama", "ollama:", ":llama3.2", "echo,echo"])
