@@ -17,7 +17,9 @@ uv run ruff check . && uv run ruff format .
 - `POST /api/chat` – body `{"messages": [{"role": "user", "content": "..."}], "model": "ollama:llama3.2"}`
   (`model` is optional and defaults to the first configured model; unknown ids get `422`); streams
   Server-Sent Events: `token` (`{"content": "..."}`), `retract` (`{}`: discard the text
-  streamed so far), `done`, `error` (`{"message": "..."}`).
+  streamed so far), `tool_start` (`{"id": "...", "name": "pods_list", "args": {...}}`),
+  `tool_end` (`{"id": "...", "status": "success" | "error", "output": "..."}`, output
+  truncated to 4,000 characters), `done`, `error` (`{"message": "..."}`).
 - `WS /api/transcribe` – live transcription, relayed to the speaches realtime API at
   `STT_URL` (`/v1/realtime`, `STT_MODEL`, `STT_LANGUAGE`). The client sends binary frames of
   16-bit little-endian, 24 kHz mono PCM (≤ 48,000 bytes each), then `{"type": "stop"}`. The
@@ -77,7 +79,9 @@ For real providers, each request runs through a LangChain agent (`create_agent`,
 LangGraph). The agent prepends the system prompt, calls the model, executes any tool calls
 and loops until the model answers. Only the model's text is streamed as `token` events;
 text a model sends before calling a tool (e.g. "Let me check") is streamed too, then
-withdrawn with a `retract` event once the tool call arrives.
+withdrawn with a `retract` event once the tool call arrives. Each tool call is reported
+with `tool_start` when it begins and `tool_end` when its result arrives; the UI shows them
+as a list above the answer, expanded while it streams and collapsed afterwards.
 Tools are defined in `src/app/tools.py` (currently `get_current_time`); add a `@tool`
 function to `TOOLS` to expose it. The offline `echo` provider bypasses the agent.
 

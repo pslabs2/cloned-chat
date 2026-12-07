@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import type { Message } from '../lib/api'
+import { ToolSteps } from './ToolSteps'
 
 interface Props {
   messages: Message[]
@@ -24,16 +25,18 @@ export function MessageList({ messages, isStreaming }: Props) {
 
   return (
     <div className="messages">
-      {messages.map((m, i) => (
-        <div key={m.id} className={`message ${m.role}`}>
-          <div className="bubble">
-            {m.content}
-            {isStreaming && i === messages.length - 1 && m.role === 'assistant' && (
-              <span className="cursor" aria-hidden />
-            )}
+      {messages.map((m, i) => {
+        const streaming = isStreaming && i === messages.length - 1 && m.role === 'assistant'
+        return (
+          <div key={m.id} className={`message ${m.role}`}>
+            <div className="bubble">
+              {m.tools && m.tools.length > 0 && <ToolSteps tools={m.tools} streaming={streaming} />}
+              {m.content}
+              {streaming && <span className="cursor" aria-hidden />}
+            </div>
           </div>
-        </div>
-      ))}
+        )
+      })}
       <div ref={endRef} />
     </div>
   )
