@@ -95,6 +95,36 @@ button:disabled { cursor: not-allowed; opacity: 0.5; }
   background: transparent; color: var(--muted); border: 1px solid var(--border);
 }
 .composer button.mic:hover:not(:disabled) { color: var(--text); }
+.tools-menu { position: relative; flex-shrink: 0; }
+.composer button.tools {
+  position: relative; display: grid; place-items: center;
+  background: transparent; color: var(--muted); border: 1px solid var(--border);
+}
+.composer button.tools:hover, .composer button.tools[aria-expanded='true'] { color: var(--text); }
+.tools-count {
+  position: absolute; top: -4px; right: -4px; min-width: 16px; height: 16px;
+  padding: 0 4px; border-radius: 8px; background: var(--accent); color: #fff;
+  font-size: 0.65rem; line-height: 16px; text-align: center;
+}
+.tools-popover {
+  position: absolute; bottom: calc(100% + 0.75rem); right: 0; z-index: 10;
+  width: min(320px, 80vw); padding: 0.75rem; text-align: left;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.25);
+}
+.tools-popover-title { font-weight: 600; font-size: 0.9rem; }
+.tools-popover-hint { margin: 0 0 0.5rem; font-size: 0.75rem; color: var(--muted); }
+.tools-popover ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.25rem; }
+.tools-popover label {
+  display: flex; gap: 0.6rem; align-items: flex-start; padding: 0.4rem;
+  border-radius: 8px; cursor: pointer;
+}
+.tools-popover label:hover { background: var(--user); }
+.tools-popover input { margin-top: 0.3rem; accent-color: var(--accent); }
+.tools-popover li[data-available='false'] label { opacity: 0.5; cursor: not-allowed; }
+.tools-server { display: grid; line-height: 1.35; }
+.tools-server-label { font-size: 0.9rem; }
+.tools-server-description, .tools-server-status { font-size: 0.75rem; color: var(--muted); }
 .composer button.mic.recording {
   background: #e5484d; color: #fff; border-color: transparent;
   animation: pulse 1.5s ease-out infinite;

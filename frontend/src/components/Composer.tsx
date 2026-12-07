@@ -1,13 +1,21 @@
-import { useCallback, useState, type FormEvent, type KeyboardEvent } from 'react'
+import {
+  useCallback,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react'
 import { useTranscribe } from '../lib/useTranscribe'
 
 interface Props {
   onSend: (text: string) => void
   onStop: () => void
   isStreaming: boolean
+  /** Extra controls shown before the mic, e.g. the tools menu. */
+  actions?: ReactNode
 }
 
-export function Composer({ onSend, onStop, isStreaming }: Props) {
+export function Composer({ onSend, onStop, isStreaming, actions }: Props) {
   const [value, setValue] = useState('')
   const appendTranscript = useCallback(
     (text: string) => setValue((prev) => (prev.trim() ? `${prev.trimEnd()} ${text}` : text)),
@@ -55,6 +63,7 @@ export function Composer({ onSend, onStop, isStreaming }: Props) {
           aria-label="Message"
           autoFocus
         />
+        {actions}
         {mic.supported && (
           <button
             type="button"

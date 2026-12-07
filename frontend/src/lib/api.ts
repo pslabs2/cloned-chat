@@ -57,6 +57,29 @@ export interface ModelList {
   default: string
 }
 
+export interface McpServerInfo {
+  /** Sent back in `mcp_servers` to let the agent use this server's tools. */
+  id: string
+  label: string
+  description: string
+  /** False while the server is unreachable; the server retries it later. */
+  available: boolean
+  tools: string[]
+}
+
+export async function fetchMcpServers(signal?: AbortSignal): Promise<McpServerInfo[]> {
+  const res = await fetch('/api/mcp-servers', { signal })
+  if (!res.ok) throw new Error(`Request failed: ${res.status}`)
+  return (await res.json()).servers
+}
+
+export interface ChatOptions {
+  /** `undefined` lets the server use its default model. */
+  model?: string
+  /** Ids of the MCP servers the agent may use; `undefined` means all of them. */
+  mcpServers?: string[]
+}
+
 export async function fetchModels(signal?: AbortSignal): Promise<ModelList> {
   const res = await fetch('/api/models', { signal })
   if (!res.ok) throw new Error(`Request failed: ${res.status}`)
@@ -72,13 +95,13 @@ export async function fetchApiVersion(signal?: AbortSignal): Promise<ApiVersion>
 /** POSTs the conversation and consumes the server-sent event stream. */
 export async function streamChat(
   messages: Pick<Message, 'role' | 'content'>[],
-  model: string | undefined,
+  { model, mcpServers }: ChatOptions,
   { onToken, onRetract, onToolStart, onToolEnd, signal }: StreamHandlers,
 ): Promise<void> {
   const res = await fetch('/api/chat', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ messages, model }),
+    body: JSON.stringify({ messages, model, mcp_servers: mcpServers }),
     signal,
   })
   if (!res.ok || !res.body) {

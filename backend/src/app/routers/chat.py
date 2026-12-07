@@ -6,11 +6,13 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 
 from ..llm import ModelRegistry, Retract, ToolEnd, ToolStart, UnknownModelError, get_registry
-from ..schemas import ChatRequest, ModelInfo, ModelList
+from ..mcp import McpServers, UnknownMcpServerError, get_mcp_servers
+from ..schemas import ChatRequest, McpServerInfo, McpServerList, ModelInfo, ModelList
 
 router = APIRouter(prefix="/api", tags=["chat"])
 
 Registry = Annotated[ModelRegistry, Depends(get_registry)]
+Mcp = Annotated[McpServers, Depends(get_mcp_servers)]
 
 
 def _sse(event: str, data: dict) -> str:
@@ -26,18 +28,40 @@ async def list_models(registry: Registry) -> ModelList:
     return ModelList(models=models, default=registry.default)
 
 
+@router.get("/mcp-servers")
+async def list_mcp_servers(mcp: Mcp) -> McpServerList:
+    """The configured MCP servers; unavailable ones are retried (rate-limited) first."""
+    tools = await mcp.get_tools(mcp.ids)
+    return McpServerList(
+        servers=[
+            McpServerInfo(
+                id=s.id,
+                label=s.spec.label,
+                description=s.spec.description,
+                available=s.tools.loaded,
+                tools=[t.name for t in tools[s.id]],
+            )
+            for s in mcp.servers
+        ]
+    )
+
+
 @router.post("/chat")
-async def chat(req: ChatRequest, registry: Registry) -> StreamingResponse:
+async def chat(req: ChatRequest, registry: Registry, mcp: Mcp) -> StreamingResponse:
     try:
         model_id = registry.resolve(req.model)
     except UnknownModelError:
         raise HTTPException(422, f"Unknown model: {req.model}") from None
+    try:
+        mcp_servers = mcp.resolve(req.mcp_servers)
+    except UnknownMcpServerError as exc:
+        raise HTTPException(422, f"Unknown MCP server: {exc}") from None
 
     async def events() -> AsyncIterator[str]:
         try:
             # Built here so a misconfigured provider (e.g. missing API key) surfaces as an
             # `error` event like any other provider failure.
-            async for item in registry.get(model_id).stream(req.messages):
+            async for item in registry.get(model_id).stream(req.messages, mcp_servers):
                 if isinstance(item, Retract):
                     yield _sse("retract", {})
                 elif isinstance(item, ToolStart):

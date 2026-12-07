@@ -7,8 +7,8 @@ a config change, not a code change.
 
 Requests run through a LangChain agent (`create_agent`, built on LangGraph), which owns
 the system prompt and the model <-> tool loop; only the model's text is streamed out.
-The agent's tools are the local ones in `tools.py` plus any discovered from MCP servers
-(`mcp.py`).
+The agent's tools are the local ones in `tools.py` plus those of the MCP servers (`mcp.py`)
+selected for the request.
 """
 
 import asyncio
@@ -32,7 +32,7 @@ from langchain_core.tools import BaseTool
 from langgraph.graph.state import CompiledStateGraph
 
 from .config import Settings, get_settings
-from .mcp import McpTools, get_mcp_tools
+from .mcp import McpServers, get_mcp_servers
 from .schemas import Message
 from .tools import TOOLS
 
@@ -78,7 +78,11 @@ StreamItem = str | Retract | ToolStart | ToolEnd
 
 
 class ChatProvider(Protocol):
-    def stream(self, messages: list[Message]) -> AsyncIterator[StreamItem]: ...
+    def stream(
+        self, messages: list[Message], mcp_servers: tuple[str, ...] = ()
+    ) -> AsyncIterator[StreamItem]:
+        """Stream the reply; `mcp_servers` are the ids of the MCP servers it may use."""
+        ...
 
 
 def _truncate(text: str, limit: int = TOOL_OUTPUT_LIMIT) -> str:
@@ -91,7 +95,9 @@ class EchoProvider:
     def __init__(self, delay: float = 0.03) -> None:
         self.delay = delay
 
-    async def stream(self, messages: list[Message]) -> AsyncIterator[str]:
+    async def stream(
+        self, messages: list[Message], mcp_servers: tuple[str, ...] = ()
+    ) -> AsyncIterator[str]:
         last = next((m.content for m in reversed(messages) if m.role == "user"), "")
         reply = f"You said: {last}"
         for word in reply.split(" "):
@@ -114,11 +120,13 @@ class AgentProvider:
     def __init__(self, agent: CompiledStateGraph) -> None:
         self.agent = agent
 
-    async def get_agent(self) -> CompiledStateGraph:
+    async def get_agent(self, mcp_servers: tuple[str, ...]) -> CompiledStateGraph:
         return self.agent
 
-    async def stream(self, messages: list[Message]) -> AsyncIterator[StreamItem]:
-        agent = await self.get_agent()
+    async def stream(
+        self, messages: list[Message], mcp_servers: tuple[str, ...] = ()
+    ) -> AsyncIterator[StreamItem]:
+        agent = await self.get_agent(mcp_servers)
         turn_id: str | None = None
         streamed = calls_tools = False
         async for mode, payload in agent.astream(
@@ -162,24 +170,27 @@ def _tool_activity(update: dict[str, Any]) -> list[ToolStart | ToolEnd]:
 
 
 class McpAgentProvider(AgentProvider):
-    """An `AgentProvider` whose agent also gets the tools discovered from MCP servers.
+    """An `AgentProvider` whose agent also gets the tools of the selected MCP servers.
 
-    MCP tools may only become available after startup, so the agent is rebuilt whenever
-    the discovered tool list changes.
+    An agent is built per selection of servers and cached. MCP tools may only become
+    available after startup, so a cached agent is rebuilt when its servers' tools change.
     """
 
-    def __init__(self, model: BaseChatModel, settings: Settings, mcp_tools: McpTools) -> None:
+    def __init__(self, model: BaseChatModel, settings: Settings, mcp: McpServers) -> None:
         self.model = model
         self.settings = settings
-        self.mcp_tools = mcp_tools
-        self._agent_mcp_tools: list[BaseTool] | None = None
+        self.mcp = mcp
+        self._agents: dict[tuple[str, ...], tuple[list[list[BaseTool]], CompiledStateGraph]] = {}
 
-    async def get_agent(self) -> CompiledStateGraph:
-        mcp_tools = await self.mcp_tools.get_tools()
-        if mcp_tools is not self._agent_mcp_tools:
-            self.agent = build_agent(self.model, self.settings, [*TOOLS, *mcp_tools])
-            self._agent_mcp_tools = mcp_tools
-        return self.agent
+    async def get_agent(self, mcp_servers: tuple[str, ...]) -> CompiledStateGraph:
+        tool_lists = list((await self.mcp.get_tools(mcp_servers)).values())
+        cached = self._agents.get(mcp_servers)
+        if cached and all(a is b for a, b in zip(cached[0], tool_lists, strict=True)):
+            return cached[1]
+        mcp_tools = [t for tools in tool_lists for t in tools]
+        agent = build_agent(self.model, self.settings, [*TOOLS, *mcp_tools])
+        self._agents[mcp_servers] = (tool_lists, agent)
+        return agent
 
 
 def build_chat_model(provider: str, model: str, settings: Settings) -> BaseChatModel:
@@ -203,7 +214,9 @@ def build_provider(model_id: str, settings: Settings) -> ChatProvider:
     provider, _, model = model_id.partition(":")
     if provider == "echo":
         return EchoProvider()
-    return McpAgentProvider(build_chat_model(provider, model, settings), settings, get_mcp_tools())
+    return McpAgentProvider(
+        build_chat_model(provider, model, settings), settings, get_mcp_servers()
+    )
 
 
 class UnknownModelError(LookupError):

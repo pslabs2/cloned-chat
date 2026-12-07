@@ -24,6 +24,10 @@ class Settings(BaseSettings):
     # Streamable HTTP endpoint of a kubernetes-mcp-server whose tools the agent may use,
     # e.g. http://kubernetes-mcp-server.mcp.svc.cluster.local:8080/mcp. Empty disables it.
     kubernetes_mcp_url: str = ""
+    # Streamable HTTP endpoint of Context7 (library docs), e.g. https://mcp.context7.com/mcp,
+    # with an optional API key for higher rate limits. Empty disables it.
+    context7_mcp_url: str = ""
+    context7_api_key: SecretStr | None = None
 
     # Speech-to-text: base URL of a speaches server; live transcription uses its realtime API.
     # Empty disables WS /api/transcribe.
