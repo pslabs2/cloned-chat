@@ -1,3 +1,4 @@
+import asyncio
 import json
 
 import pytest
@@ -12,12 +13,14 @@ from app.llm import (
     AgentProvider,
     ChatProvider,
     EchoProvider,
+    McpAgentProvider,
     ModelRegistry,
     build_agent,
     build_chat_model,
     get_registry,
 )
 from app.main import app
+from app.mcp import McpTools
 
 
 def _use_providers(providers: dict[str, ChatProvider]) -> None:
@@ -211,6 +214,58 @@ def test_agent_runs_tool_calls_before_answering() -> None:
     assert names == ["token"] * 3 + ["retract"] + ["token"] * 3 + ["done"]
     assert _rendered_text(events) == "It is 42"  # pre-tool text and tool output dropped
     assert isinstance(model.seen[1][-1], ToolMessage)
+
+
+class _FakeMcpClient:
+    def __init__(self, *results: list | Exception) -> None:
+        self.results = list(results)
+        self.calls = 0
+
+    async def get_tools(self) -> list:
+        self.calls += 1
+        result = self.results.pop(0)
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+
+def test_mcp_tools_retry_discovery_after_failure_then_cache() -> None:
+    now = [0.0]
+    mcp = McpTools(
+        _FakeMcpClient(ConnectionError("down"), [_lookup]), retry_after=30, clock=lambda: now[0]
+    )
+    assert asyncio.run(mcp.get_tools()) == []
+    now[0] = 10
+    assert asyncio.run(mcp.get_tools()) == []  # not retried yet
+    assert mcp._client.calls == 1
+    now[0] = 30
+    assert asyncio.run(mcp.get_tools()) == [_lookup]
+    assert asyncio.run(mcp.get_tools()) == [_lookup]
+    assert mcp._client.calls == 2
+
+
+@tool
+def _lookup(query: str) -> str:
+    """Look something up."""
+    return "42"
+
+
+def test_mcp_agent_gets_mcp_tools_once_discovered() -> None:
+    now = [0.0]
+    mcp = McpTools(_FakeMcpClient(ConnectionError("down"), [_lookup]), clock=lambda: now[0])
+    tool_call = {"name": "_lookup", "args": {"query": "answer"}, "id": "call_1"}
+    model = _ToolFakeModel(
+        messages=iter(
+            [AIMessage("no tools"), AIMessage("", tool_calls=[tool_call]), AIMessage("42")]
+        ),
+        seen=[],
+    )
+    provider = McpAgentProvider(model, Settings(), mcp)
+    assert _rendered_text(_stream_events(provider)) == "no tools"
+    assert "_lookup" not in provider.agent.nodes["tools"].bound.tools_by_name
+    now[0] = 60
+    assert _rendered_text(_stream_events(provider)) == "42"
+    assert isinstance(model.seen[-1][-1], ToolMessage) and model.seen[-1][-1].content == "42"
 
 
 @pytest.mark.parametrize(

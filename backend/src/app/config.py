@@ -21,6 +21,10 @@ class Settings(BaseSettings):
     # System prompt the agent prepends to every conversation; empty disables it.
     llm_system_prompt: str = "You are a very sarcastic but helpful assistant."
 
+    # Streamable HTTP endpoint of a kubernetes-mcp-server whose tools the agent may use,
+    # e.g. http://kubernetes-mcp-server.mcp.svc.cluster.local:8080/mcp. Empty disables it.
+    kubernetes_mcp_url: str = ""
+
     # Speech-to-text: base URL of a speaches server; live transcription uses its realtime API.
     # Empty disables WS /api/transcribe.
     stt_url: str = ""

@@ -80,3 +80,26 @@ text a model sends before calling a tool (e.g. "Let me check") is streamed too, 
 withdrawn with a `retract` event once the tool call arrives.
 Tools are defined in `src/app/tools.py` (currently `get_current_time`); add a `@tool`
 function to `TOOLS` to expose it. The offline `echo` provider bypasses the agent.
+
+## Kubernetes tools (MCP)
+
+`src/app/mcp.py` discovers tools from a
+[kubernetes-mcp-server](https://github.com/containers/kubernetes-mcp-server) with
+`langchain-mcp-adapters` and gives them to the agent alongside `TOOLS`, so it can answer
+questions like "which pods are failing?". Set `KUBERNETES_MCP_URL` to its Streamable HTTP
+endpoint; empty disables it. In the homelab cluster, use the read-only server from
+[`pslabs2/infra`](https://github.com/pslabs2/infra) (its NetworkPolicy only admits this
+app's backend):
+
+```bash
+KUBERNETES_MCP_URL=http://kubernetes-mcp-server.mcp.svc.cluster.local:8080/mcp
+```
+
+Tools are discovered at startup. If the server is unreachable, chat works without them and
+discovery is retried on a later request (at most every 30 s). Locally, port-forwarding
+bypasses the NetworkPolicy:
+
+```bash
+kubectl --context k3d-homelab -n mcp port-forward svc/kubernetes-mcp-server 8002:8080
+KUBERNETES_MCP_URL=http://localhost:8002/mcp uv run uvicorn app.main:app --reload
+```
