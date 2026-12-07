@@ -12,11 +12,19 @@ export function useMcpServers() {
 
   useEffect(() => {
     const controller = new AbortController()
-    fetchMcpServers(controller.signal)
-      .then(setServers)
-      // Leave `servers` unset so chat requests use all of the server's MCP servers.
-      .catch(() => {})
-    return () => controller.abort()
+    let retry: ReturnType<typeof setTimeout> | undefined
+    const load = () => {
+      fetchMcpServers(controller.signal)
+        .then(setServers)
+        .catch(() => {
+          if (!controller.signal.aborted) retry = setTimeout(load, 30_000)
+        })
+    }
+    load()
+    return () => {
+      controller.abort()
+      clearTimeout(retry)
+    }
   }, [])
 
   /** Re-fetch the list, e.g. to pick up servers that became reachable. */
