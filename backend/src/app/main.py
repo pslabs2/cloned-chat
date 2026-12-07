@@ -6,13 +6,13 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config import get_settings
-from .mcp import get_mcp_tools
+from .mcp import get_mcp_servers
 from .routers import chat, transcribe
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-    await get_mcp_tools().get_tools()  # discover MCP tools up front; failures only log
+    await get_mcp_servers().discover()  # discover MCP tools up front; failures only log
     yield
 
 

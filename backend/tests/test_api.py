@@ -21,7 +21,15 @@ from app.llm import (
     get_registry,
 )
 from app.main import app
-from app.mcp import McpTools
+from app.mcp import (
+    MCP_SERVERS,
+    McpServer,
+    McpServers,
+    McpServerSpec,
+    McpTools,
+    build_mcp_servers,
+    get_mcp_servers,
+)
 
 
 def _use_providers(providers: dict[str, ChatProvider]) -> None:
@@ -71,7 +79,7 @@ class _ReplyProvider:
     def __init__(self, reply: str) -> None:
         self.reply = reply
 
-    async def stream(self, messages):  # noqa: ANN001, ANN201
+    async def stream(self, messages, mcp_servers=()):  # noqa: ANN001, ANN201
         yield self.reply
 
 
@@ -255,9 +263,29 @@ def _lookup(query: str) -> str:
     return "42"
 
 
+@tool
+def _docs(library: str) -> str:
+    """Read a library's docs."""
+    return "docs"
+
+
+def _mcp_servers(**clients: _FakeMcpClient) -> McpServers:
+    return McpServers(
+        [
+            McpServer(McpServerSpec(i, i.title(), f"{i} tools", url=lambda _: ""), McpTools(c))
+            for i, c in clients.items()
+        ]
+    )
+
+
+def _agent_tools(agent) -> set[str]:  # noqa: ANN001
+    return set(agent.nodes["tools"].bound.tools_by_name) if "tools" in agent.nodes else set()
+
+
 def test_mcp_agent_gets_mcp_tools_once_discovered() -> None:
     now = [0.0]
-    mcp = McpTools(_FakeMcpClient(ConnectionError("down"), [_lookup]), clock=lambda: now[0])
+    client = _FakeMcpClient(ConnectionError("down"), [_lookup])
+    mcp = McpServers([McpServer(MCP_SERVERS[0], McpTools(client, clock=lambda: now[0]))])
     tool_call = {"name": "_lookup", "args": {"query": "answer"}, "id": "call_1"}
     model = _ToolFakeModel(
         messages=iter(
@@ -265,12 +293,127 @@ def test_mcp_agent_gets_mcp_tools_once_discovered() -> None:
         ),
         seen=[],
     )
-    provider = McpAgentProvider(model, Settings(), mcp)
-    assert _rendered_text(_stream_events(provider)) == "no tools"
-    assert "_lookup" not in provider.agent.nodes["tools"].bound.tools_by_name
-    now[0] = 60
-    assert _rendered_text(_stream_events(provider)) == "42"
+    _use_mcp(mcp)
+    try:
+        provider = McpAgentProvider(model, Settings(), mcp)
+        assert _rendered_text(_stream_events(provider)) == "no tools"
+        assert "_lookup" not in _agent_tools(asyncio.run(provider.get_agent(("kubernetes",))))
+        now[0] = 60
+        assert _rendered_text(_stream_events(provider)) == "42"
+    finally:
+        _reset_mcp()
     assert isinstance(model.seen[-1][-1], ToolMessage) and model.seen[-1][-1].content == "42"
+
+
+def test_mcp_agent_uses_only_selected_servers_and_caches_agents() -> None:
+    mcp = _mcp_servers(kubernetes=_FakeMcpClient([_lookup]), context7=_FakeMcpClient([_docs]))
+    provider = McpAgentProvider(_ToolFakeModel(messages=iter([]), seen=[]), Settings(), mcp)
+
+    def agent(*ids: str):  # noqa: ANN202
+        return asyncio.run(provider.get_agent(ids))
+
+    local = _agent_tools(agent())
+    assert _agent_tools(agent("kubernetes")) == local | {"_lookup"}
+    assert _agent_tools(agent("context7")) == local | {"_docs"}
+    assert _agent_tools(agent("kubernetes", "context7")) == local | {"_lookup", "_docs"}
+    assert agent("kubernetes") is agent("kubernetes")
+
+
+def _use_mcp(mcp: McpServers) -> None:
+    app.dependency_overrides[get_mcp_servers] = lambda: mcp
+
+
+def _reset_mcp() -> None:
+    app.dependency_overrides[get_mcp_servers] = lambda: McpServers()
+
+
+_reset_mcp()
+
+
+def test_mcp_servers_lists_each_server_with_its_own_status() -> None:
+    _use_mcp(
+        _mcp_servers(
+            kubernetes=_FakeMcpClient(ConnectionError("down")), context7=_FakeMcpClient([_docs])
+        )
+    )
+    try:
+        res = client.get("/api/mcp-servers").json()
+    finally:
+        _reset_mcp()
+    assert res == {
+        "servers": [
+            {
+                "id": "kubernetes",
+                "label": "Kubernetes",
+                "description": "kubernetes tools",
+                "available": False,
+                "tools": [],
+            },
+            {
+                "id": "context7",
+                "label": "Context7",
+                "description": "context7 tools",
+                "available": True,
+                "tools": ["_docs"],
+            },
+        ]
+    }
+
+
+class _SelectionProvider:
+    def __init__(self) -> None:
+        self.selections: list[tuple[str, ...]] = []
+
+    async def stream(self, messages, mcp_servers=()):  # noqa: ANN001, ANN201
+        self.selections.append(mcp_servers)
+        yield "ok"
+
+
+@pytest.mark.parametrize(
+    ("requested", "expected"),
+    [
+        (None, ("kubernetes", "context7")),
+        (["context7", "kubernetes"], ("kubernetes", "context7")),
+        (["context7"], ("context7",)),
+        ([], ()),
+    ],
+)
+def test_chat_passes_selected_mcp_servers(requested: list[str] | None, expected: tuple) -> None:
+    provider = _SelectionProvider()
+    _use_providers({"fake:model": provider})
+    _use_mcp(_mcp_servers(kubernetes=_FakeMcpClient([]), context7=_FakeMcpClient([])))
+    body: dict = {"messages": [{"role": "user", "content": "hi"}]}
+    if requested is not None:
+        body["mcp_servers"] = requested
+    try:
+        assert client.post("/api/chat", json=body).status_code == 200
+    finally:
+        _use_echo()
+        _reset_mcp()
+    assert provider.selections == [expected]
+
+
+def test_chat_rejects_unknown_mcp_server() -> None:
+    res = client.post(
+        "/api/chat",
+        json={"messages": [{"role": "user", "content": "hi"}], "mcp_servers": ["nope"]},
+    )
+    assert res.status_code == 422
+    assert res.json()["detail"] == "Unknown MCP server: nope"
+
+
+def test_build_mcp_servers_only_includes_configured_servers() -> None:
+    assert build_mcp_servers(Settings(kubernetes_mcp_url="", context7_mcp_url="")).ids == []
+    servers = build_mcp_servers(
+        Settings(
+            kubernetes_mcp_url="",
+            context7_mcp_url="https://mcp.context7.com/mcp",
+            context7_api_key="k",
+        )
+    )
+    assert servers.ids == ["context7"]
+    connection = servers.servers[0].tools._client.connections["context7"]
+    assert connection["headers"] == {"Authorization": "Bearer k"}
 
 
 def test_agent_reports_failed_tools_and_truncates_output() -> None:

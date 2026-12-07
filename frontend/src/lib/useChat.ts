@@ -1,8 +1,11 @@
 import { useCallback, useRef, useState } from 'react'
 import { streamChat, type Message, type ToolCall } from './api'
 
-/** `model` is sent with each request; `undefined` lets the server use its default. */
-export function useChat(model?: string) {
+/**
+ * `model` and `mcpServers` are sent with each request, so changing them mid-conversation
+ * applies from the next message; `undefined` lets the server use its defaults.
+ */
+export function useChat(model?: string, mcpServers?: string[]) {
   const [messages, setMessages] = useState<Message[]>([])
   const [isStreaming, setIsStreaming] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -30,7 +33,7 @@ export function useChat(model?: string) {
       try {
         await streamChat(
           history.map(({ role, content }) => ({ role, content })),
-          model,
+          { model, mcpServers },
           {
             signal: controller.signal,
             onToken: (token) => updateAssistant((m) => ({ ...m, content: m.content + token })),
@@ -52,7 +55,7 @@ export function useChat(model?: string) {
         abortRef.current = null
       }
     },
-    [messages, isStreaming, model],
+    [messages, isStreaming, model, mcpServers],
   )
 
   const stop = useCallback(() => abortRef.current?.abort(), [])
