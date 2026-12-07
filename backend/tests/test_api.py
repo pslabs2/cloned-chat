@@ -403,9 +403,13 @@ def test_chat_rejects_unknown_mcp_server() -> None:
 
 
 def test_build_mcp_servers_only_includes_configured_servers() -> None:
-    assert build_mcp_servers(Settings()).ids == []
+    assert build_mcp_servers(Settings(kubernetes_mcp_url="", context7_mcp_url="")).ids == []
     servers = build_mcp_servers(
-        Settings(context7_mcp_url="https://mcp.context7.com/mcp", context7_api_key="k")
+        Settings(
+            kubernetes_mcp_url="",
+            context7_mcp_url="https://mcp.context7.com/mcp",
+            context7_api_key="k",
+        )
     )
     assert servers.ids == ["context7"]
     connection = servers.servers[0].tools._client.connections["context7"]
