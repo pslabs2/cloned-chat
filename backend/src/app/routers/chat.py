@@ -5,7 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 
-from ..llm import ModelRegistry, Retract, UnknownModelError, get_registry
+from ..llm import ModelRegistry, Retract, ToolEnd, ToolStart, UnknownModelError, get_registry
 from ..schemas import ChatRequest, ModelInfo, ModelList
 
 router = APIRouter(prefix="/api", tags=["chat"])
@@ -40,6 +40,12 @@ async def chat(req: ChatRequest, registry: Registry) -> StreamingResponse:
             async for item in registry.get(model_id).stream(req.messages):
                 if isinstance(item, Retract):
                     yield _sse("retract", {})
+                elif isinstance(item, ToolStart):
+                    yield _sse("tool_start", {"id": item.id, "name": item.name, "args": item.args})
+                elif isinstance(item, ToolEnd):
+                    yield _sse(
+                        "tool_end", {"id": item.id, "status": item.status, "output": item.output}
+                    )
                 else:
                     yield _sse("token", {"content": item})
             yield _sse("done", {})

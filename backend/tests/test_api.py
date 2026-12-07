@@ -6,10 +6,11 @@ from fastapi.testclient import TestClient
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage, AIMessageChunk, SystemMessage, ToolMessage
 from langchain_core.outputs import ChatGenerationChunk
-from langchain_core.tools import tool
+from langchain_core.tools import ToolException, tool
 
 from app.config import Settings
 from app.llm import (
+    TOOL_OUTPUT_LIMIT,
     AgentProvider,
     ChatProvider,
     EchoProvider,
@@ -211,7 +212,11 @@ def test_agent_runs_tool_calls_before_answering() -> None:
     events = _stream_events(AgentProvider(build_agent(model, Settings(), tools=[lookup])))
     assert calls == ["answer"]
     names = [e for e, _ in events]
-    assert names == ["token"] * 3 + ["retract"] + ["token"] * 3 + ["done"]
+    assert names == (
+        ["token"] * 3 + ["retract", "tool_start", "tool_end"] + ["token"] * 3 + ["done"]
+    )
+    assert events[4][1] == {"id": "call_1", "name": "lookup", "args": {"query": "answer"}}
+    assert events[5][1] == {"id": "call_1", "status": "success", "output": "42"}
     assert _rendered_text(events) == "It is 42"  # pre-tool text and tool output dropped
     assert isinstance(model.seen[1][-1], ToolMessage)
 
@@ -266,6 +271,33 @@ def test_mcp_agent_gets_mcp_tools_once_discovered() -> None:
     now[0] = 60
     assert _rendered_text(_stream_events(provider)) == "42"
     assert isinstance(model.seen[-1][-1], ToolMessage) and model.seen[-1][-1].content == "42"
+
+
+def test_agent_reports_failed_tools_and_truncates_output() -> None:
+    @tool
+    def logs() -> str:
+        """Read logs."""
+        return "x" * (TOOL_OUTPUT_LIMIT + 5)
+
+    @tool
+    def broken() -> str:
+        """Always fails."""
+        raise ToolException("boom")
+
+    broken.handle_tool_error = True
+    calls = [
+        {"name": "logs", "args": {}, "id": "call_1"},
+        {"name": "broken", "args": {}, "id": "call_2"},
+    ]
+    model = _ToolFakeModel(
+        messages=iter([AIMessage("", tool_calls=calls), AIMessage("done")]), seen=[]
+    )
+    events = _stream_events(AgentProvider(build_agent(model, Settings(), tools=[logs, broken])))
+    ends = {d["id"]: d for e, d in events if e == "tool_end"}
+    assert ends["call_1"]["status"] == "success"
+    assert ends["call_1"]["output"] == "x" * TOOL_OUTPUT_LIMIT + "\n… (5 more chars)"
+    assert ends["call_2"]["status"] == "error"
+    assert "boom" in ends["call_2"]["output"]
 
 
 @pytest.mark.parametrize(

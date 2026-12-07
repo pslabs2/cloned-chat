@@ -1,15 +1,42 @@
 export type Role = 'user' | 'assistant'
 
+export type ToolStatus = 'running' | 'success' | 'error' | 'stopped'
+
+/** A tool the agent ran while answering. */
+export interface ToolCall {
+  id: string
+  name: string
+  args: Record<string, unknown>
+  status: ToolStatus
+  /** The tool's result, truncated by the server; set once it finishes. */
+  output?: string
+}
+
 export interface Message {
   id: string
   role: Role
   content: string
+  tools?: ToolCall[]
+}
+
+export interface ToolStartEvent {
+  id: string
+  name: string
+  args: Record<string, unknown>
+}
+
+export interface ToolEndEvent {
+  id: string
+  status: 'success' | 'error'
+  output: string
 }
 
 interface StreamHandlers {
   onToken: (token: string) => void
   /** Drop the text streamed so far: it preceded a tool call, not the answer. */
   onRetract: () => void
+  onToolStart: (event: ToolStartEvent) => void
+  onToolEnd: (event: ToolEndEvent) => void
   signal?: AbortSignal
 }
 
@@ -46,7 +73,7 @@ export async function fetchApiVersion(signal?: AbortSignal): Promise<ApiVersion>
 export async function streamChat(
   messages: Pick<Message, 'role' | 'content'>[],
   model: string | undefined,
-  { onToken, onRetract, signal }: StreamHandlers,
+  { onToken, onRetract, onToolStart, onToolEnd, signal }: StreamHandlers,
 ): Promise<void> {
   const res = await fetch('/api/chat', {
     method: 'POST',
@@ -72,6 +99,8 @@ export async function streamChat(
       const data = JSON.parse(/^data: (.*)$/m.exec(frame)?.[1] ?? '{}')
       if (event === 'token') onToken(data.content)
       else if (event === 'retract') onRetract()
+      else if (event === 'tool_start') onToolStart(data)
+      else if (event === 'tool_end') onToolEnd(data)
       else if (event === 'error') throw new Error(data.message)
       else if (event === 'done') return
     }

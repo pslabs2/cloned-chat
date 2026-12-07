@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react'
-import { streamChat, type Message } from './api'
+import { streamChat, type Message, type ToolCall } from './api'
 
 /** `model` is sent with each request; `undefined` lets the server use its default. */
 export function useChat(model?: string) {
@@ -20,6 +20,11 @@ export function useChat(model?: string) {
       setError(null)
       setIsStreaming(true)
 
+      const updateAssistant = (update: (m: Message) => Message) =>
+        setMessages((prev) => prev.map((m) => (m.id === assistant.id ? update(m) : m)))
+      const updateTools = (update: (tools: ToolCall[]) => ToolCall[]) =>
+        updateAssistant((m) => ({ ...m, tools: update(m.tools ?? []) }))
+
       const controller = new AbortController()
       abortRef.current = controller
       try {
@@ -28,19 +33,21 @@ export function useChat(model?: string) {
           model,
           {
             signal: controller.signal,
-            onToken: (token) =>
-              setMessages((prev) =>
-                prev.map((m) => (m.id === assistant.id ? { ...m, content: m.content + token } : m)),
-              ),
-            onRetract: () =>
-              setMessages((prev) =>
-                prev.map((m) => (m.id === assistant.id ? { ...m, content: '' } : m)),
-              ),
+            onToken: (token) => updateAssistant((m) => ({ ...m, content: m.content + token })),
+            onRetract: () => updateAssistant((m) => ({ ...m, content: '' })),
+            onToolStart: ({ id, name, args }) =>
+              updateTools((tools) => [...tools, { id, name, args, status: 'running' }]),
+            onToolEnd: ({ id, status, output }) =>
+              updateTools((tools) => tools.map((t) => (t.id === id ? { ...t, status, output } : t))),
           },
         )
       } catch (err) {
         if ((err as Error).name !== 'AbortError') setError((err as Error).message)
       } finally {
+        // Tools still running when the stream ends (stopped or failed) will never report back.
+        updateTools((tools) =>
+          tools.map((t) => (t.status === 'running' ? { ...t, status: 'stopped' } : t)),
+        )
         setIsStreaming(false)
         abortRef.current = null
       }

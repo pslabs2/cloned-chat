@@ -15,7 +15,7 @@ import asyncio
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 from functools import lru_cache, partial
-from typing import Protocol
+from typing import Any, Literal, Protocol
 
 from langchain.agents import create_agent
 from langchain.chat_models import init_chat_model
@@ -26,6 +26,7 @@ from langchain_core.messages import (
     BaseMessage,
     HumanMessage,
     SystemMessage,
+    ToolMessage,
 )
 from langchain_core.tools import BaseTool
 from langgraph.graph.state import CompiledStateGraph
@@ -51,8 +52,37 @@ class Retract:
     """Discard the text streamed so far in this response (it preceded a tool call)."""
 
 
+# Longest tool output sent to the client; tool results (e.g. pod logs) can be huge.
+TOOL_OUTPUT_LIMIT = 4000
+
+
+@dataclass(frozen=True)
+class ToolStart:
+    """The agent started running a tool."""
+
+    id: str
+    name: str
+    args: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class ToolEnd:
+    """A tool finished; `output` is its result, truncated to `TOOL_OUTPUT_LIMIT` chars."""
+
+    id: str
+    status: Literal["success", "error"]
+    output: str
+
+
+StreamItem = str | Retract | ToolStart | ToolEnd
+
+
 class ChatProvider(Protocol):
-    def stream(self, messages: list[Message]) -> AsyncIterator[str | Retract]: ...
+    def stream(self, messages: list[Message]) -> AsyncIterator[StreamItem]: ...
+
+
+def _truncate(text: str, limit: int = TOOL_OUTPUT_LIMIT) -> str:
+    return text if len(text) <= limit else f"{text[:limit]}\n… ({len(text) - limit} more chars)"
 
 
 class EchoProvider:
@@ -76,6 +106,9 @@ class AgentProvider:
     single chunk can't tell whether its turn requests tools. Text is streamed as it
     arrives; if the turn (chunks sharing an id) then turns out to call tools, a
     `Retract` is yielded so the client drops it, and the rest of that turn is skipped.
+
+    Tool activity comes from the graph's `updates`: a `ToolStart` for each tool call once
+    the model's turn is complete, and a `ToolEnd` as each tool's result arrives.
     """
 
     def __init__(self, agent: CompiledStateGraph) -> None:
@@ -84,15 +117,20 @@ class AgentProvider:
     async def get_agent(self) -> CompiledStateGraph:
         return self.agent
 
-    async def stream(self, messages: list[Message]) -> AsyncIterator[str | Retract]:
+    async def stream(self, messages: list[Message]) -> AsyncIterator[StreamItem]:
         agent = await self.get_agent()
         turn_id: str | None = None
         streamed = calls_tools = False
-        async for chunk, _ in agent.astream(
-            {"messages": _to_lc_messages(messages)}, stream_mode="messages"
+        async for mode, payload in agent.astream(
+            {"messages": _to_lc_messages(messages)}, stream_mode=["messages", "updates"]
         ):
+            if mode == "updates":
+                for item in _tool_activity(payload):
+                    yield item
+                continue
+            chunk, _ = payload
             if not isinstance(chunk, AIMessageChunk):
-                continue  # tool results
+                continue  # tool results, reported from `updates`
             if chunk.id != turn_id:
                 turn_id, streamed, calls_tools = chunk.id, False, False
             if calls_tools:
@@ -104,6 +142,23 @@ class AgentProvider:
             elif text := chunk.text:
                 streamed = True
                 yield text
+
+
+def _tool_activity(update: dict[str, Any]) -> list[ToolStart | ToolEnd]:
+    """Tool calls and results among the messages a graph step added."""
+    items: list[ToolStart | ToolEnd] = []
+    for node_update in update.values():
+        if not isinstance(node_update, dict):
+            continue  # e.g. interrupts
+        for message in node_update.get("messages", []):
+            if isinstance(message, AIMessage):
+                items += [
+                    ToolStart(c["id"] or "", c["name"], c["args"]) for c in message.tool_calls
+                ]
+            elif isinstance(message, ToolMessage):
+                status = "error" if message.status == "error" else "success"
+                items.append(ToolEnd(message.tool_call_id, status, _truncate(message.text)))
+    return items
 
 
 class McpAgentProvider(AgentProvider):
