@@ -99,11 +99,13 @@ export function useChat(model?: string, mcpServers?: string[]) {
     catch (err) { setError((err as Error).message) }
   }, [refresh])
   const remove = useCallback(async (id: string) => {
+    setBusy(true)
     try {
       await deleteConversation(id)
       if (id === conversationId) reset()
       await refresh()
     } catch (err) { setError((err as Error).message) }
+    finally { setBusy(false) }
   }, [conversationId, refresh, reset])
 
   return {
