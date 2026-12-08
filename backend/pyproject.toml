@@ -5,6 +5,9 @@ description = "FastAPI backend for the chatbot"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "alembic>=1.16",
+    "anyio>=4",
+    "asyncpg>=0.30",
     "fastapi>=0.165.0",
     "langchain>=1.5.2",
     "langchain-anthropic>=1.7.13",
@@ -14,6 +17,7 @@ dependencies = [
     "langchain-openai>=1.8.5",
     "langgraph>=1.2.25",
     "pydantic-settings>=2.16.3",
+    "sqlalchemy[asyncio]>=2.0,<2.1",
     "uvicorn[standard]>=0.54.0",
     "websockets>=15",
 ]

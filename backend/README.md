@@ -4,6 +4,7 @@ FastAPI service managed with [uv](https://docs.astral.sh/uv/).
 
 ```bash
 uv sync
+uv run alembic upgrade head
 uv run uvicorn app.main:app --reload --env-file .env   # http://localhost:8000/docs
 uv run pytest
 uv run ruff check . && uv run ruff format .
@@ -11,7 +12,24 @@ uv run ruff check . && uv run ruff format .
 
 ## API
 
+Configure `DATABASE_URL` with a `postgresql+asyncpg` URL; `DATABASE_POOL_SIZE` and
+`DATABASE_MAX_OVERFLOW` control the connection pool (defaults 5 and 10). See the root README
+for local PostgreSQL and deployment setup. The container applies Alembic migrations at startup.
+For integration tests, set `TEST_DATABASE_URL` to a **disposable** PostgreSQL database; the tests
+run migrations and delete conversations from that database.
+
 - `GET /api/health` – health check
+- `POST /api/conversations`, `GET /api/conversations`, `GET /api/conversations/{id}`,
+  `PATCH /api/conversations/{id}` (`{"title": "..."}`), and
+  `DELETE /api/conversations/{id}` manage history.
+- `POST /api/conversations/{id}/messages` accepts `{"content": "...", "model": "...",
+  "mcp_servers": []}` or `{"retry": true}` for the latest failed response. The user message
+  is committed before generation. Only completed, user-facing assistant text is saved and
+  included in future model history; intermediate tool text and tool details are not stored.
+  Since a model can retract text when it invokes a tool, assistant text is buffered until the
+  agent completes, then committed before its SSE token is emitted. Tool events still stream as
+  they happen. Stopped or failed responses can therefore contain no unconfirmed text. Abandoned
+  streaming responses are marked failed after a two-minute heartbeat timeout and can be retried.
 - `GET /api/models` – the models users can choose from:
   `{"models": [{"id": "ollama:llama3.2", "provider": "ollama", "name": "llama3.2"}], "default": "ollama:llama3.2"}`
 - `POST /api/chat` – body `{"messages": [{"role": "user", "content": "..."}], "model": "ollama:llama3.2"}`
@@ -77,9 +95,9 @@ OpenAI-compatible servers (vLLM, LM Studio, llama.cpp) usually accept any non-em
 
 For real providers, each request runs through a LangChain agent (`create_agent`, built on
 LangGraph). The agent prepends the system prompt, calls the model, executes any tool calls
-and loops until the model answers. Only the model's text is streamed as `token` events;
-text a model sends before calling a tool (e.g. "Let me check") is streamed too, then
-withdrawn with a `retract` event once the tool call arrives. Each tool call is reported
+and loops until the model answers. The legacy stateless `/api/chat` streams model text as
+`token` events; text sent before a tool call is withdrawn with `retract`. The persistent
+conversation endpoint buffers that text as described above. Each tool call is reported
 with `tool_start` when it begins and `tool_end` when its result arrives; the UI shows them
 as a list above the answer, expanded while it streams and collapsed afterwards.
 Tools are defined in `src/app/tools.py` (currently `get_current_time`); add a `@tool`
@@ -98,7 +116,7 @@ them to the agent alongside `TOOLS`. The servers the app knows are listed in its
 
 `GET /api/mcp-servers` lists the configured servers with their availability and tools.
 Chat requests may send `mcp_servers` (ids from that list) to choose which servers the
-agent may use; all configured ones when omitted, none for `[]`. Requests are stateless, so
+agent may use; all configured ones when omitted, none for `[]`. Selection is per request, so
 the selection can change mid-conversation. The UI's tools button (in the composer) lets
 users toggle servers per conversation; New chat enables them all again. To add a server,
 add a `McpServerSpec` to `MCP_SERVERS` with its settings.

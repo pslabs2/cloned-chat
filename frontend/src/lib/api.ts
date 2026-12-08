@@ -17,7 +17,40 @@ export interface Message {
   role: Role
   content: string
   tools?: ToolCall[]
+  status?: 'streaming' | 'completed' | 'stopped' | 'failed'
 }
+
+export interface Conversation {
+  id: string
+  title: string
+  created_at: string
+  updated_at: string
+}
+
+export interface ConversationDetail extends Conversation {
+  messages: Message[]
+}
+
+async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, init)
+  if (!res.ok) {
+    const body = await res.json().catch(() => null)
+    throw new Error(typeof body?.detail === 'string' ? body.detail : `Request failed: ${res.status}`)
+  }
+  return res.status === 204 ? undefined as T : res.json()
+}
+
+export const listConversations = () => request<Conversation[]>('/api/conversations')
+export const createConversation = (signal?: AbortSignal) =>
+  request<Conversation>('/api/conversations', { method: 'POST', signal })
+export const getConversation = (id: string) =>
+  request<ConversationDetail>(`/api/conversations/${id}`)
+export const renameConversation = (id: string, title: string) =>
+  request<Conversation>(`/api/conversations/${id}`, {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title }),
+  })
+export const deleteConversation = (id: string) =>
+  request<void>(`/api/conversations/${id}`, { method: 'DELETE' })
 
 export interface ToolStartEvent {
   id: string
@@ -78,6 +111,8 @@ export interface ChatOptions {
   model?: string
   /** Ids of the MCP servers the agent may use; `undefined` means all of them. */
   mcpServers?: string[]
+  conversationId?: string
+  retry?: boolean
 }
 
 export async function fetchModels(signal?: AbortSignal): Promise<ModelList> {
@@ -95,13 +130,15 @@ export async function fetchApiVersion(signal?: AbortSignal): Promise<ApiVersion>
 /** POSTs the conversation and consumes the server-sent event stream. */
 export async function streamChat(
   messages: Pick<Message, 'role' | 'content'>[],
-  { model, mcpServers }: ChatOptions,
+  { model, mcpServers, conversationId, retry }: ChatOptions,
   { onToken, onRetract, onToolStart, onToolEnd, signal }: StreamHandlers,
 ): Promise<void> {
-  const res = await fetch('/api/chat', {
+  const res = await fetch(conversationId ? `/api/conversations/${conversationId}/messages` : '/api/chat', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ messages, model, mcp_servers: mcpServers }),
+    body: JSON.stringify(conversationId
+      ? { content: retry ? null : messages[messages.length - 1]?.content, retry, model, mcp_servers: mcpServers }
+      : { messages, model, mcp_servers: mcpServers }),
     signal,
   })
   if (!res.ok || !res.body) {
@@ -127,5 +164,6 @@ export async function streamChat(
       else if (event === 'error') throw new Error(data.message)
       else if (event === 'done') return
     }
+    throw new Error('The response stream ended unexpectedly')
   }
 }

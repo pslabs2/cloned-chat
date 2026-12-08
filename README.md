@@ -6,8 +6,14 @@ with token streaming over Server-Sent Events.
 ## Quick start
 
 ```bash
+# Start a local database (choose a local-only password).
+export POSTGRES_PASSWORD='<local-password>'
+docker compose up -d --wait postgres
+cp backend/.env.example backend/.env
+# Set DATABASE_URL in backend/.env to match POSTGRES_PASSWORD (URL-encode special characters).
+
 # terminal 1
-cd backend && uv sync && uv run uvicorn app.main:app --reload
+cd backend && uv sync && uv run alembic upgrade head && uv run uvicorn app.main:app --reload --env-file .env
 
 # terminal 2
 cd frontend && npm install && npm run dev
@@ -15,6 +21,9 @@ cd frontend && npm install && npm run dev
 
 Open http://localhost:5173. The backend uses a placeholder echo provider — see
 `backend/README.md` to wire up a real LLM.
+
+Conversation history is stored in PostgreSQL. The Compose volume survives container restarts;
+deleting the volume deletes the history. Alembic migrations must run before starting the backend.
 
 ## Container images
 
@@ -27,7 +36,7 @@ publishes them to GHCR on pushes to `main` and `v*` tags:
 
 ```bash
 docker network create chat
-docker run -d --name backend --network chat ghcr.io/<owner>/<repo>-backend
+docker run -d --name backend --network chat --env-file /path/to/backend.env ghcr.io/<owner>/<repo>-backend
 docker run -d --network chat -p 8080:8080 ghcr.io/<owner>/<repo>-frontend
 ```
 
@@ -44,3 +53,20 @@ the images just published, and Argo CD rolls them out.
 
 Both need the `INFRA_APP_CLIENT_ID` variable and `INFRA_APP_PRIVATE_KEY` secret (a GitHub App
 with contents write on infra), or an `INFRA_TOKEN` secret.
+
+**Access control:** the application has no authentication or per-user isolation. Every caller
+with API access can read, modify, and delete every conversation. Protect the entire application,
+including API and WebSocket routes, with Cloudflare Zero Trust Access and prevent bypass via
+direct origin access before deploying. CORS is not authentication.
+
+The companion infra configuration provisions one internal-only PostgreSQL instance and a 10 GiB
+`local-path` PVC. Before enabling it, create a `cloned-chat-db` Secret in namespace `cloned-chat`
+outside Git containing `POSTGRES_PASSWORD` and `DATABASE_URL`. The URL must use
+`postgresql+asyncpg://chat:<url-encoded-password>@cloned-chat-postgres.cloned-chat.svc.cluster.local:5432/chat`
+and the password must match `POSTGRES_PASSWORD`. For example, use
+`kubectl -n cloned-chat create secret generic cloned-chat-db --from-env-file=/secure/path/db.env`
+after creating the namespace and an appropriately protected env file. Do not commit the file.
+Create the secret before syncing the infra changes; the backend also requires it. The container
+runs migrations at startup, serialized by a PostgreSQL advisory lock. Deploy the application image
+after PostgreSQL is ready. The PVC survives pod restarts but is not a backup; local-path storage
+does not protect against node/disk loss. Arrange independent backups before relying on the data.

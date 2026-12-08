@@ -1,69 +1,114 @@
-import { useCallback, useRef, useState } from 'react'
-import { streamChat, type Message, type ToolCall } from './api'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  createConversation, deleteConversation, getConversation, listConversations, renameConversation,
+  streamChat, type Conversation, type Message, type ToolCall,
+} from './api'
 
-/**
- * `model` and `mcpServers` are sent with each request, so changing them mid-conversation
- * applies from the next message; `undefined` lets the server use its defaults.
- */
 export function useChat(model?: string, mcpServers?: string[]) {
+  const [conversations, setConversations] = useState<Conversation[]>([])
+  const [conversationId, setConversationId] = useState<string | null>(null)
   const [messages, setMessages] = useState<Message[]>([])
   const [isStreaming, setIsStreaming] = useState(false)
+  const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const abortRef = useRef<AbortController | null>(null)
 
-  const send = useCallback(
-    async (content: string) => {
-      const text = content.trim()
-      if (!text || isStreaming) return
+  const refresh = useCallback(async () => setConversations(await listConversations()), [])
+  useEffect(() => {
+    let active = true
+    listConversations()
+      .then((items) => { if (active) setConversations(items) })
+      .catch((err: Error) => { if (active) setError(err.message) })
+    return () => { active = false }
+  }, [])
 
-      const user: Message = { id: crypto.randomUUID(), role: 'user', content: text }
-      const assistant: Message = { id: crypto.randomUUID(), role: 'assistant', content: '' }
-      const history = [...messages, user]
+  const open = useCallback(async (id: string) => {
+    setBusy(true)
+    setError(null)
+    try {
+      const conversation = await getConversation(id)
+      setConversationId(id)
+      setMessages(conversation.messages)
+    } catch (err) { setError((err as Error).message) }
+    finally { setBusy(false) }
+  }, [])
+
+  useEffect(() => {
+    if (!conversationId || isStreaming || !messages.some((m) => m.status === 'streaming')) return
+    const timer = window.setTimeout(() => { void open(conversationId) }, 3000)
+    return () => window.clearTimeout(timer)
+  }, [conversationId, isStreaming, messages, open])
+
+  const generate = useCallback(async (content?: string) => {
+    if (isStreaming || busy || messages.some((m) => m.status === 'streaming')) return
+    const text = content?.trim()
+    if (content !== undefined && !text) return
+    setError(null)
+    setIsStreaming(true)
+    const controller = new AbortController()
+    abortRef.current = controller
+    let id = conversationId
+    const assistant: Message = { id: crypto.randomUUID(), role: 'assistant', content: '', status: 'streaming' }
+    try {
+      if (!id) {
+        const created = await createConversation(controller.signal)
+        id = created.id
+        setConversationId(id)
+      }
+      const history = text ? [...messages, { id: crypto.randomUUID(), role: 'user' as const, content: text }] : messages
       setMessages([...history, assistant])
-      setError(null)
-      setIsStreaming(true)
-
       const updateAssistant = (update: (m: Message) => Message) =>
-        setMessages((prev) => prev.map((m) => (m.id === assistant.id ? update(m) : m)))
+        setMessages((prev) => prev.map((m) => m.id === assistant.id ? update(m) : m))
       const updateTools = (update: (tools: ToolCall[]) => ToolCall[]) =>
         updateAssistant((m) => ({ ...m, tools: update(m.tools ?? []) }))
-
-      const controller = new AbortController()
-      abortRef.current = controller
-      try {
-        await streamChat(
-          history.map(({ role, content }) => ({ role, content })),
-          { model, mcpServers },
-          {
-            signal: controller.signal,
-            onToken: (token) => updateAssistant((m) => ({ ...m, content: m.content + token })),
-            onRetract: () => updateAssistant((m) => ({ ...m, content: '' })),
-            onToolStart: ({ id, name, args }) =>
-              updateTools((tools) => [...tools, { id, name, args, status: 'running' }]),
-            onToolEnd: ({ id, status, output }) =>
-              updateTools((tools) => tools.map((t) => (t.id === id ? { ...t, status, output } : t))),
-          },
-        )
-      } catch (err) {
-        if ((err as Error).name !== 'AbortError') setError((err as Error).message)
-      } finally {
-        // Tools still running when the stream ends (stopped or failed) will never report back.
-        updateTools((tools) =>
-          tools.map((t) => (t.status === 'running' ? { ...t, status: 'stopped' } : t)),
-        )
-        setIsStreaming(false)
-        abortRef.current = null
+      await streamChat(history, { model, mcpServers, conversationId: id, retry: !text }, {
+        signal: controller.signal,
+        onToken: (token) => updateAssistant((m) => ({ ...m, content: m.content + token })),
+        onRetract: () => updateAssistant((m) => ({ ...m, content: '' })),
+        onToolStart: ({ id, name, args }) =>
+          updateTools((tools) => [...tools, { id, name, args, status: 'running' }]),
+        onToolEnd: ({ id, status, output }) =>
+          updateTools((tools) => tools.map((t) => t.id === id ? { ...t, status, output } : t)),
+      })
+    } catch (err) {
+      if ((err as Error).name !== 'AbortError') setError((err as Error).message)
+    } finally {
+      abortRef.current = null
+      if (id) {
+        try {
+          const conversation = await getConversation(id)
+          setMessages((previous) => conversation.messages.map((message, index) => {
+            if (index !== conversation.messages.length - 1 || message.role !== 'assistant') return message
+            const tools = previous.find((m) => m.id === assistant.id)?.tools
+            return tools ? { ...message, tools: tools.map((t) => t.status === 'running' ? { ...t, status: 'stopped' } : t) } : message
+          }))
+          await refresh()
+        } catch (err) { setError((err as Error).message) }
       }
-    },
-    [messages, isStreaming, model, mcpServers],
-  )
+      setIsStreaming(false)
+    }
+  }, [busy, conversationId, isStreaming, messages, model, mcpServers, refresh])
 
-  const stop = useCallback(() => abortRef.current?.abort(), [])
   const reset = useCallback(() => {
-    abortRef.current?.abort()
+    setConversationId(null)
     setMessages([])
     setError(null)
   }, [])
+  const rename = useCallback(async (id: string, title: string) => {
+    try { await renameConversation(id, title); await refresh() }
+    catch (err) { setError((err as Error).message) }
+  }, [refresh])
+  const remove = useCallback(async (id: string) => {
+    try {
+      await deleteConversation(id)
+      if (id === conversationId) reset()
+      await refresh()
+    } catch (err) { setError((err as Error).message) }
+  }, [conversationId, refresh, reset])
 
-  return { messages, isStreaming, error, send, stop, reset }
+  return {
+    conversations, conversationId, messages, isStreaming, busy, error, open, rename, remove,
+    send: (text: string) => generate(text), retry: () => generate(),
+    stop: () => abortRef.current?.abort(), reset,
+  }
 }
