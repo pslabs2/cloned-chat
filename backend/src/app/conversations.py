@@ -40,13 +40,16 @@ async def recovery_loop() -> None:
 async def heartbeat(message_id: uuid.UUID) -> None:
     while True:
         await asyncio.sleep(15)
-        async with get_session_factory()() as session:
-            await session.execute(
-                update(Message)
-                .where(Message.id == message_id, Message.status == "streaming")
-                .values(updated_at=datetime.now(UTC))
-            )
-            await session.commit()
+        try:
+            async with get_session_factory()() as session:
+                await session.execute(
+                    update(Message)
+                    .where(Message.id == message_id, Message.status == "streaming")
+                    .values(updated_at=datetime.now(UTC))
+                )
+                await session.commit()
+        except Exception:
+            logger.exception("Could not update message heartbeat")
 
 
 async def get_conversation(
