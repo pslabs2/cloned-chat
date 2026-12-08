@@ -11,11 +11,12 @@ interface Props {
   onSend: (text: string) => void
   onStop: () => void
   isStreaming: boolean
+  disabled?: boolean
   /** Extra controls shown before the mic, e.g. the tools menu. */
   actions?: ReactNode
 }
 
-export function Composer({ onSend, onStop, isStreaming, actions }: Props) {
+export function Composer({ onSend, onStop, isStreaming, disabled = false, actions }: Props) {
   const [value, setValue] = useState('')
   const appendTranscript = useCallback(
     (text: string) => setValue((prev) => (prev.trim() ? `${prev.trimEnd()} ${text}` : text)),
@@ -30,7 +31,7 @@ export function Composer({ onSend, onStop, isStreaming, actions }: Props) {
 
   const submit = (e?: FormEvent) => {
     e?.preventDefault()
-    if (!value.trim() || isStreaming) return
+    if (!value.trim() || isStreaming || disabled) return
     onSend(value)
     setValue('')
   }
@@ -62,6 +63,7 @@ export function Composer({ onSend, onStop, isStreaming, actions }: Props) {
           rows={1}
           aria-label="Message"
           autoFocus
+          disabled={disabled}
         />
         {actions}
         {mic.supported && (
@@ -69,7 +71,7 @@ export function Composer({ onSend, onStop, isStreaming, actions }: Props) {
             type="button"
             className={`mic${recording ? ' recording' : ''}`}
             onClick={micActive ? mic.stop : mic.start}
-            disabled={finishing}
+            disabled={finishing || disabled}
             aria-label={micLabel}
             aria-pressed={micActive}
             title={micLabel}
@@ -82,7 +84,7 @@ export function Composer({ onSend, onStop, isStreaming, actions }: Props) {
             ■
           </button>
         ) : (
-          <button type="submit" disabled={!value.trim()} aria-label="Send">
+          <button type="submit" disabled={!value.trim() || disabled} aria-label="Send">
             ↑
           </button>
         )}

@@ -12,6 +12,9 @@ class Settings(BaseSettings):
     # Commit the image was built from; set by the Dockerfile's GIT_SHA build arg.
     git_sha: str = "dev"
     cors_origins: Annotated[list[str], NoDecode] = ["http://localhost:5173"]
+    database_url: SecretStr = SecretStr("")
+    database_pool_size: int = 5
+    database_max_overflow: int = 10
 
     # Models users can choose from, as comma-separated `provider:model` ids; the first is the
     # default. Providers: "echo" (offline), "openai", "anthropic", "google_genai", "ollama", ...

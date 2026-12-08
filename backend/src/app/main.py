@@ -1,19 +1,27 @@
+import asyncio
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from importlib.metadata import version
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config import get_settings
+from .conversations import recovery_loop
 from .mcp import get_mcp_servers
-from .routers import chat, transcribe
+from .routers import chat, conversations, transcribe
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     await get_mcp_servers().discover()  # discover MCP tools up front; failures only log
-    yield
+    recovery = asyncio.create_task(recovery_loop())
+    try:
+        yield
+    finally:
+        recovery.cancel()
+        with suppress(asyncio.CancelledError):
+            await recovery
 
 
 def create_app() -> FastAPI:
@@ -36,6 +44,7 @@ def create_app() -> FastAPI:
         return {"version": version("backend"), "commit": settings.git_sha}
 
     app.include_router(chat.router)
+    app.include_router(conversations.router)
     app.include_router(transcribe.router)
     return app
 

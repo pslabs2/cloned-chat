@@ -31,7 +31,21 @@ html, body, #root { height: 100%; margin: 0; }
 button { font: inherit; cursor: pointer; }
 button:disabled { cursor: not-allowed; opacity: 0.5; }
 
-.app { display: flex; flex-direction: column; height: 100%; }
+.layout { display: flex; height: 100%; }
+.app { display: flex; flex-direction: column; height: 100%; flex: 1; min-width: 0; }
+.sidebar { width: 260px; flex-shrink: 0; padding: 1rem; background: var(--surface); overflow-y: auto; }
+.sidebar > button { width: 100%; margin-bottom: 1rem; }
+.conversation { display: flex; align-items: center; gap: 0.2rem; }
+.conversation-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.conversation button { border: 0; background: transparent; color: var(--text); padding: 0.45rem; border-radius: 6px; }
+.conversation button:hover, .conversation-title[aria-current] { background: var(--user); }
+.message-status { font-size: 0.8rem; color: var(--muted); margin-top: 0.5rem; }
+.message-status button { margin-left: 0.5rem; }
+.header .brand { margin-left: 0.75rem; }
+@media (max-width: 600px) {
+  .sidebar { width: min(220px, 60vw); }
+  .header { flex-wrap: wrap; gap: 0.4rem; }
+}
 
 .header {
   display: flex; align-items: center; justify-content: space-between;

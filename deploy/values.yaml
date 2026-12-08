@@ -7,6 +7,9 @@ components:
     port: 8000
     probe:
       path: /api/health
+    envFrom:
+      - secretRef:
+          name: cloned-chat-db
   frontend:
     port: 8080
     probe:

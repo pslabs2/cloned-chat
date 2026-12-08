@@ -5,9 +5,10 @@ import { ToolSteps } from './ToolSteps'
 interface Props {
   messages: Message[]
   isStreaming: boolean
+  onRetry: () => void
 }
 
-export function MessageList({ messages, isStreaming }: Props) {
+export function MessageList({ messages, isStreaming, onRetry }: Props) {
   const endRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -33,6 +34,14 @@ export function MessageList({ messages, isStreaming }: Props) {
               {m.tools && m.tools.length > 0 && <ToolSteps tools={m.tools} streaming={streaming} />}
               {m.content}
               {streaming && <span className="cursor" aria-hidden />}
+              {!streaming && m.role === 'assistant' && m.status !== 'completed' && m.status && (
+                <div className="message-status">
+                  {m.status === 'streaming' ? 'Response in progress' : m.status === 'failed' ? 'Response failed' : 'Response stopped'}
+                  {m.status === 'failed' && i === messages.length - 1 && (
+                    <button className="ghost" onClick={onRetry} disabled={isStreaming}>Retry</button>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         )
