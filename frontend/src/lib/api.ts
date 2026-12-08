@@ -164,6 +164,6 @@ export async function streamChat(
       else if (event === 'error') throw new Error(data.message)
       else if (event === 'done') return
     }
-    throw new Error('The response stream ended unexpectedly')
   }
+  throw new Error('The response stream ended unexpectedly')
 }
