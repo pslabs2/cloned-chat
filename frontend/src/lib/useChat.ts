@@ -35,8 +35,14 @@ export function useChat(model?: string, mcpServers?: string[]) {
 
   useEffect(() => {
     if (!conversationId || isStreaming || !messages.some((m) => m.status === 'streaming')) return
-    const timer = window.setTimeout(() => { void open(conversationId) }, 3000)
-    return () => window.clearTimeout(timer)
+    let active = true
+    let timer: number
+    const poll = async () => {
+      await open(conversationId)
+      if (active) timer = window.setTimeout(() => { void poll() }, 3000)
+    }
+    timer = window.setTimeout(() => { void poll() }, 3000)
+    return () => { active = false; window.clearTimeout(timer) }
   }, [conversationId, isStreaming, messages, open])
 
   const generate = useCallback(async (content?: string) => {
