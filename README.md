@@ -66,7 +66,12 @@ outside Git containing `POSTGRES_PASSWORD` and `DATABASE_URL`. The URL must use
 and the password must match `POSTGRES_PASSWORD`. For example, use
 `kubectl -n cloned-chat create secret generic cloned-chat-db --from-env-file=/secure/path/db.env`
 after creating the namespace and an appropriately protected env file. Do not commit the file.
-Create the secret before syncing the infra changes; the backend also requires it. The container
+Create the secret before syncing the infra changes; the backend also requires it.
+If the backend logs `Could not connect to the database at <host>:5432` or `DATABASE_URL is
+malformed`, check the secret's `DATABASE_URL`: the host must resolve from the backend pod and
+special characters in the password (`@ / ? #` …) must be URL-encoded. While the new backend pod
+fails to start, the previous one keeps serving, so the UI may show `Not Found` for routes it
+lacks (e.g. `/api/conversations`). The container
 runs migrations at startup, serialized by a PostgreSQL advisory lock. Deploy the application image
 after PostgreSQL is ready. The PVC survives pod restarts but is not a backup; local-path storage
 does not protect against node/disk loss. Arrange independent backups before relying on the data.

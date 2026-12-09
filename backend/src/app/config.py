@@ -15,6 +15,8 @@ class Settings(BaseSettings):
     database_url: SecretStr = SecretStr("")
     database_pool_size: int = 5
     database_max_overflow: int = 10
+    # How long migrations at startup wait for the database to become reachable.
+    database_connect_timeout: float = 60
 
     # Models users can choose from, as comma-separated `provider:model` ids; the first is the
     # default. Providers: "echo" (offline), "openai", "anthropic", "google_genai", "ollama", ...

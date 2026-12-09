@@ -12,7 +12,7 @@ export default function App() {
   const { models, selected, select } = useModels()
   const mcp = useMcpServers()
   const chat = useChat(selected, mcp.enabled)
-  const [sidebar, setSidebar] = useState(true)
+  const [sidebar, setSidebar] = useState(false)
   const locked = chat.isStreaming || chat.busy || chat.messages.some((m) => m.status === 'streaming')
 
   const newChat = () => { chat.reset(); mcp.reset() }
@@ -27,7 +27,6 @@ export default function App() {
   return (
     <div className="layout">
       {sidebar && <aside className="sidebar" aria-label="Conversation history">
-        <button className="ghost" onClick={newChat} disabled={locked}>New chat</button>
         <nav aria-label="Conversations">
           {chat.conversations.map((c) => <div className="conversation" key={c.id}>
             <button className="conversation-title" aria-current={c.id === chat.conversationId ? 'page' : undefined}
