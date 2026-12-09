@@ -30,7 +30,7 @@ def get_database_url() -> URL:
         raise RuntimeError("DATABASE_URL must be configured")
     try:
         url = make_url(raw)
-    except ArgumentError:
+    except (ArgumentError, ValueError):
         raise RuntimeError(f"DATABASE_URL could not be parsed. {_ENCODING_HINT}") from None
     # An unencoded '@', '/', '?' or '#' in the password shifts parts of it into the host or
     # database name; don't echo those parts back since they may contain the password.
