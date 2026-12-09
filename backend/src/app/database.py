@@ -48,8 +48,10 @@ async def connect_with_retry(engine: AsyncEngine, timeout: float) -> AsyncConnec
     delay = 1.0
     while True:
         try:
-            return await engine.connect()
-        except OSError as e:
+            return await asyncio.wait_for(
+                engine.connect(), timeout=max(0.0, deadline - loop.time())
+            )
+        except (OSError, asyncio.TimeoutError) as e:
             if loop.time() + delay > deadline:
                 raise RuntimeError(
                     f"Could not connect to the database at {target} within {timeout:g}s: {e}. "
