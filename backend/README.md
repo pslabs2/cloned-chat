@@ -91,6 +91,49 @@ still shows up in the list and reports the error when chosen. `LLM_TEMPERATURE` 
 to `0.7`; `LLM_SYSTEM_PROMPT` sets the agent's system prompt (empty disables it). Local
 OpenAI-compatible servers (vLLM, LM Studio, llama.cpp) usually accept any non-empty key.
 
+## Embeddings
+
+`src/app/embeddings.py` provides an internal, provider-independent `EmbeddingService` on
+LangChain's `Embeddings` interface. The initial provider is `OllamaEmbeddings`; it is configured
+separately from `LLM_MODELS` and `OLLAMA_HOST`, so switching chat models never changes embeddings.
+There is no new HTTP endpoint, memory storage, retrieval, or pgvector integration yet.
+
+```bash
+ollama pull embeddinggemma
+EMBEDDING_PROVIDER=ollama
+EMBEDDING_MODEL=embeddinggemma
+EMBEDDING_DIMENSIONS=768
+EMBEDDING_OLLAMA_URL=http://localhost:11434
+```
+
+These settings are read directly from the environment or `backend/.env`. Ollama must support
+EmbeddingGemma (0.11.10 or newer). The default output is 768 dimensions; a different model or
+dimension setting must be supported by the server. Unsupported providers fail explicitly on
+first use; adding another provider only requires extending `build_embeddings`.
+
+```python
+from app.embeddings import get_embeddings
+
+service = get_embeddings()
+query_vector = await service.aembed_query("How does streaming work?")
+document_vectors = await service.aembed_documents(["First document", "Second document"])
+```
+
+The service and client are cached on first use, without a network/model check at startup.
+Queries use the provider's query method; batches preserve input order and an empty batch returns
+`[]` without a request. Requests have a 60-second transport timeout. Transport/provider failures,
+wrong vector counts/dimensions, and non-finite values raise `EmbeddingError` (provider failures
+retain their cause). Errors are logged without input text, vectors, or endpoint credentials;
+cancellation propagates. No retries, fallback vectors, or automatic model downloads are performed.
+Existing chat and MCP paths do not call the embedding service.
+
+For Kubernetes, configure these four variables in
+`pslabs2/infra`'s `apps/cloned-chat/values.yaml`, using
+`http://ollama.ollama.svc.cluster.local:11434` for `EMBEDDING_OLLAMA_URL`, and add
+`embeddinggemma` to the shared Ollama deployment's `MODELS` list. Keep the existing chat model
+in that list. Syncing the model preload restarts the single-replica Ollama deployment; existing
+CPU/memory limits and its one-loaded-model policy still apply.
+
 ## Orchestration
 
 For real providers, each request runs through a LangChain agent (`create_agent`, built on
