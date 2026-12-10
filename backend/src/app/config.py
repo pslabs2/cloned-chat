@@ -1,7 +1,7 @@
 from functools import lru_cache
 from typing import Annotated
 
-from pydantic import SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
@@ -23,6 +23,12 @@ class Settings(BaseSettings):
     llm_temperature: float = 0.7
     # System prompt the agent prepends to every conversation; empty disables it.
     llm_system_prompt: str = "You are a very sarcastic but helpful assistant."
+
+    # Independent of the conversational models; only initialized when embeddings are used.
+    embedding_provider: str = "ollama"
+    embedding_model: str = Field(default="embeddinggemma", min_length=1)
+    embedding_dimensions: int = Field(default=768, gt=0)
+    embedding_ollama_url: str = Field(default="http://localhost:11434", min_length=1)
 
     # Streamable HTTP endpoint of a kubernetes-mcp-server whose tools the agent may use,
     # e.g. http://kubernetes-mcp-server.mcp.svc.cluster.local:8080/mcp. Empty disables it.
