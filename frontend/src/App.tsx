@@ -39,20 +39,24 @@ export default function App() {
       </aside>}
       <div className="app">
         <header className="header">
-          <button className="ghost" onClick={() => setSidebar(!sidebar)} aria-expanded={sidebar} aria-label="Toggle conversation history">☰</button>
-          <span className="brand">Chat</span>
-          <ModelPicker models={models} selected={selected} onSelect={select} disabled={locked} />
-          {embeddingModels.length > 0 && <details className="settings">
-            <summary>Settings</summary>
-            <label>
-              Embedding model{' '}
-              <select value={embeddingModel} onChange={(e) => selectEmbedding(e.target.value)} disabled={locked}>
-                {embeddingModels.map((id) => <option key={id} value={id}>{id}</option>)}
-              </select>
-            </label>
-          </details>}
-          <VersionInfo />
-          <button className="ghost" onClick={newChat} disabled={locked}>New chat</button>
+          <div className="header-leading">
+            <button className="ghost" onClick={() => setSidebar(!sidebar)} aria-expanded={sidebar} aria-label="Toggle conversation history">☰</button>
+            <span className="brand">Chat</span>
+          </div>
+          <div className="header-primary">
+            <ModelPicker models={models} selected={selected} onSelect={select} disabled={locked} />
+          </div>
+          <div className="header-actions">
+            {embeddingModels.length > 0 && <details className="settings">
+              <summary>Settings</summary>
+              <label>
+                Embedding model{' '}
+                <select value={embeddingModel} onChange={(e) => selectEmbedding(e.target.value)} disabled={locked}>
+                  {embeddingModels.map((id) => <option key={id} value={id}>{id}</option>)}
+                </select>
+              </label>
+            </details>}
+          </div>
         </header>
         <main className="main">
           <MessageList messages={chat.messages} isStreaming={chat.isStreaming} onRetry={chat.retry} />
@@ -63,6 +67,7 @@ export default function App() {
             disabled={locked && !chat.isStreaming}
             actions={<ToolsMenu servers={mcp.servers} enabled={mcp.enabled ?? []}
               onToggle={mcp.toggle} onOpen={mcp.refresh} />} />
+          <div className="footer-meta"><VersionInfo /></div>
         </footer>
       </div>
     </div>
