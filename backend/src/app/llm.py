@@ -32,6 +32,7 @@ from langchain_core.tools import BaseTool
 from langgraph.graph.state import CompiledStateGraph
 
 from .config import Settings, get_settings
+from .context import ContextBudgetMiddleware, fit_context
 from .mcp import McpServers, get_mcp_servers
 from .schemas import Message
 from .tools import TOOLS
@@ -192,6 +193,16 @@ class McpAgentProvider(AgentProvider):
         self._agents[mcp_servers] = (tool_lists, agent)
         return agent
 
+    async def preflight(self, messages: list[Message], mcp_servers: tuple[str, ...]) -> None:
+        tool_lists = (await self.mcp.get_tools(mcp_servers)).values()
+        tools = [*TOOLS, *(tool for group in tool_lists for tool in group)]
+        system = (
+            SystemMessage(content=self.settings.llm_system_prompt)
+            if self.settings.llm_system_prompt
+            else None
+        )
+        fit_context(_to_lc_messages(messages), system, tools, self.settings)
+
 
 def build_chat_model(provider: str, model: str, settings: Settings) -> BaseChatModel:
     """Build a chat model with any provider supported by `init_chat_model`.
@@ -207,7 +218,12 @@ def build_chat_model(provider: str, model: str, settings: Settings) -> BaseChatM
 def build_agent(
     model: BaseChatModel, settings: Settings, tools: list[BaseTool] = TOOLS
 ) -> CompiledStateGraph:
-    return create_agent(model, tools=tools, system_prompt=settings.llm_system_prompt or None)
+    return create_agent(
+        model,
+        tools=tools,
+        system_prompt=settings.llm_system_prompt or None,
+        middleware=[ContextBudgetMiddleware(settings)],
+    )
 
 
 def build_provider(model_id: str, settings: Settings) -> ChatProvider:

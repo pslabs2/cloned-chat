@@ -51,6 +51,12 @@ def test_unsupported_provider_is_explicit_and_lazy(caplog):
     assert "Unsupported embedding provider" in caplog.text
 
 
+@pytest.mark.parametrize("model", ["embeddinggemma", "qwen3-embedding:0.6b"])
+def test_selected_models_require_stored_vector_dimensions(model):
+    with pytest.raises(EmbeddingError, match="768 dimensions"):
+        build_embeddings(Settings(embedding_dimensions=256), model)
+
+
 def test_factory_caches_client_without_network_and_keeps_chat_independent(monkeypatch):
     settings = Settings(_env_file=None)
     client = create_autospec(Embeddings, instance=True)
@@ -74,7 +80,8 @@ def test_factory_caches_client_without_network_and_keeps_chat_independent(monkey
         get_embeddings.cache_clear()
 
 
-def test_ollama_async_query_and_batch_send_model_dimensions_and_url(monkeypatch):
+@pytest.mark.parametrize("model", ["embeddinggemma", "qwen3-embedding:0.6b"])
+def test_ollama_async_query_and_batch_send_model_dimensions_and_url(monkeypatch, model):
     requests = []
 
     async def respond(request):
@@ -91,9 +98,7 @@ def test_ollama_async_query_and_batch_send_model_dimensions_and_url(monkeypatch)
         )
 
     monkeypatch.setattr(embeddings, "OllamaEmbeddings", create_client)
-    service = build_embeddings(
-        Settings(embedding_ollama_url="http://embeddings:11434", embedding_model="embeddinggemma")
-    )
+    service = build_embeddings(Settings(embedding_ollama_url="http://embeddings:11434"), model)
     assert requests == []
 
     async def run():
@@ -108,7 +113,7 @@ def test_ollama_async_query_and_batch_send_model_dimensions_and_url(monkeypatch)
     assert len(requests) == 2
     for url, body in requests:
         assert url == "http://embeddings:11434/api/embed"
-        assert body["model"] == "embeddinggemma"
+        assert body["model"] == model
         assert body["dimensions"] == 768
 
 

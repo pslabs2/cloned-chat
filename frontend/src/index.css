@@ -58,6 +58,13 @@ button:disabled { cursor: not-allowed; opacity: 0.5; }
   padding: 0.3rem 0.5rem; max-width: 40vw;
 }
 .model-picker:focus-visible { outline: none; border-color: var(--accent); }
+.settings { position: relative; font-size: 0.85rem; }
+.settings summary { cursor: pointer; }
+.settings label {
+  position: absolute; z-index: 3; right: 0; top: 1.75rem; white-space: nowrap;
+  padding: 0.75rem; background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+}
+.settings select { font: inherit; max-width: 45vw; }
 .version { margin-left: auto; margin-right: 1rem; font-size: 0.75rem; color: var(--muted); }
 .version a { color: inherit; }
 .ghost {

@@ -88,6 +88,8 @@ export interface ModelInfo {
 export interface ModelList {
   models: ModelInfo[]
   default: string
+  embedding_models: string[]
+  default_embedding_model: string
 }
 
 export interface McpServerInfo {
@@ -109,10 +111,17 @@ export async function fetchMcpServers(signal?: AbortSignal): Promise<McpServerIn
 export interface ChatOptions {
   /** `undefined` lets the server use its default model. */
   model?: string
+  embeddingModel?: string
   /** Ids of the MCP servers the agent may use; `undefined` means all of them. */
   mcpServers?: string[]
   conversationId?: string
   retry?: boolean
+}
+
+function errorMessage(code: unknown, fallback: string): string {
+  return code === 'CONTEXT_BUDGET_EXCEEDED'
+    ? 'This message and required context exceed the model’s context budget. Please shorten your message or reduce the enabled tools.'
+    : fallback
 }
 
 export async function fetchModels(signal?: AbortSignal): Promise<ModelList> {
@@ -130,20 +139,20 @@ export async function fetchApiVersion(signal?: AbortSignal): Promise<ApiVersion>
 /** POSTs the conversation and consumes the server-sent event stream. */
 export async function streamChat(
   messages: Pick<Message, 'role' | 'content'>[],
-  { model, mcpServers, conversationId, retry }: ChatOptions,
+  { model, embeddingModel, mcpServers, conversationId, retry }: ChatOptions,
   { onToken, onRetract, onToolStart, onToolEnd, signal }: StreamHandlers,
 ): Promise<void> {
   const res = await fetch(conversationId ? `/api/conversations/${conversationId}/messages` : '/api/chat', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(conversationId
-      ? { content: retry ? null : messages[messages.length - 1]?.content, retry, model, mcp_servers: mcpServers }
-      : { messages, model, mcp_servers: mcpServers }),
+      ? { content: retry ? null : messages[messages.length - 1]?.content, retry, model, embedding_model: embeddingModel, mcp_servers: mcpServers }
+      : { messages, model, embedding_model: embeddingModel, mcp_servers: mcpServers }),
     signal,
   })
   if (!res.ok || !res.body) {
     const detail = await res.json().then((b) => b?.detail, () => undefined)
-    throw new Error(typeof detail === 'string' ? detail : `Request failed: ${res.status}`)
+    throw new Error(errorMessage(detail?.code, typeof detail === 'string' ? detail : `Request failed: ${res.status}`))
   }
 
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
@@ -161,7 +170,7 @@ export async function streamChat(
       else if (event === 'retract') onRetract()
       else if (event === 'tool_start') onToolStart(data)
       else if (event === 'tool_end') onToolEnd(data)
-      else if (event === 'error') throw new Error(data.message)
+      else if (event === 'error') throw new Error(errorMessage(data.code, data.message))
       else if (event === 'done') return
     }
   }

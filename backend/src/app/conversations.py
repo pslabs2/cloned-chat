@@ -1,7 +1,9 @@
 import asyncio
 import logging
 import uuid
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 
 from fastapi import HTTPException
 from sqlalchemy import select, update
@@ -9,10 +11,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .database import get_session_factory
 from .models import Conversation, Message
-from .schemas import Message as LlmMessage
 
 logger = logging.getLogger(__name__)
 STALE_AFTER = timedelta(minutes=2)
+
+
+@dataclass(frozen=True)
+class HistoryMessage:
+    id: uuid.UUID
+    role: Literal["user", "assistant"]
+    content: str
 
 
 async def recover_stale(session: AsyncSession) -> None:
@@ -73,7 +81,7 @@ async def get_messages(session: AsyncSession, conversation_id: uuid.UUID) -> lis
 
 async def start_generation(
     session: AsyncSession, conversation_id: uuid.UUID, content: str | None
-) -> tuple[uuid.UUID, list[LlmMessage]]:
+) -> tuple[uuid.UUID, list[HistoryMessage]]:
     conversation = await get_conversation(session, conversation_id, lock=True)
     messages = await get_messages(session, conversation_id)
     if any(m.status == "streaming" for m in messages):
@@ -91,7 +99,7 @@ async def start_generation(
         await session.flush()
         messages.append(user)
     history = [
-        LlmMessage(role=m.role, content=m.content)
+        HistoryMessage(id=m.id, role="user" if m.role == "user" else "assistant", content=m.content)
         for m in messages
         if m.role == "user" or (m.role == "assistant" and m.status == "completed")
     ]
