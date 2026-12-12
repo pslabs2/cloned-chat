@@ -23,9 +23,9 @@ run migrations and delete conversations from that database.
   `PATCH /api/conversations/{id}` (`{"title": "..."}`), and
   `DELETE /api/conversations/{id}` manage history.
 - `POST /api/conversations/{id}/messages` accepts `{"content": "...", "model": "...",
-  "mcp_servers": []}` or `{"retry": true}` for the latest failed response. The user message
+  "embedding_model": "embeddinggemma", "mcp_servers": []}` or `{"retry": true}` for the latest failed response. The user message
   is committed before generation. Only completed, user-facing assistant text is saved and
-  included in future model history; intermediate tool text and tool details are not stored.
+  available for future model history; intermediate tool text and tool details are not stored.
   Since a model can retract text when it invokes a tool, assistant text is buffered until the
   agent completes, then committed before its SSE token is emitted. Tool events still stream as
   they happen. Stopped or failed responses can therefore contain no unconfirmed text. Abandoned
@@ -93,13 +93,14 @@ OpenAI-compatible servers (vLLM, LM Studio, llama.cpp) usually accept any non-em
 
 ## Embeddings
 
-`src/app/embeddings.py` provides an internal, provider-independent `EmbeddingService` on
-LangChain's `Embeddings` interface. The initial provider is `OllamaEmbeddings`; it is configured
-separately from `LLM_MODELS` and `OLLAMA_HOST`, so switching chat models never changes embeddings.
-There is no new HTTP endpoint, memory storage, retrieval, or pgvector integration yet.
+`src/app/embeddings.py` provides an internal `EmbeddingService` using `OllamaEmbeddings`.
+The supported models are `embeddinggemma` (default) and `qwen3-embedding:0.6b`. The frontend
+stores the selection in localStorage and sends it with each chat request. Model choices are
+also returned by the existing `/api/models` endpoint. Unknown choices receive `422`.
 
 ```bash
 ollama pull embeddinggemma
+ollama pull qwen3-embedding:0.6b
 EMBEDDING_PROVIDER=ollama
 EMBEDDING_MODEL=embeddinggemma
 EMBEDDING_DIMENSIONS=768
@@ -107,9 +108,10 @@ EMBEDDING_OLLAMA_URL=http://localhost:11434
 ```
 
 These settings are read directly from the environment or `backend/.env`. Ollama must support
-EmbeddingGemma (0.11.10 or newer). The default output is 768 dimensions; a different model or
-dimension setting must be supported by the server. Unsupported providers fail explicitly on
-first use; adding another provider only requires extending `build_embeddings`.
+both models. Conversation storage requires `EMBEDDING_DIMENSIONS=768` and PostgreSQL with the
+pgvector extension installed; the migration creates the extension and the vector table.
+The local Compose database image includes pgvector. Unsupported providers fail explicitly
+on first use.
 
 ```python
 from app.embeddings import get_embeddings
@@ -125,12 +127,25 @@ Queries use the provider's query method; batches preserve input order and an emp
 wrong vector counts/dimensions, and non-finite values raise `EmbeddingError` (provider failures
 retain their cause). Errors are logged without input text, vectors, or endpoint credentials;
 cancellation propagates. No retries, fallback vectors, or automatic model downloads are performed.
-Existing chat and MCP paths do not call the embedding service.
+For long conversations, the latest user message, up to 20 preceding messages, and up to five
+relevant older messages from the same conversation are included in chronological order.
+Short conversations keep their full history. Older message embeddings are generated on demand
+and cached separately for each model, so switching models does not overwrite existing vectors.
+If retrieval fails, the recent history is used and the error is logged. Configure the limits
+with `HISTORY_RECENT_MESSAGES` and `HISTORY_RETRIEVED_MESSAGES`.
+
+The agent applies a conservative character budget before each model call, including calls after
+tools run. `CONTEXT_WINDOW_CHARACTERS` defaults to 40000, with 8000 reserved for output and
+4000 for future tool results (`CONTEXT_OUTPUT_RESERVE_CHARACTERS` and
+`CONTEXT_TOOL_RESERVE_CHARACTERS`). System instructions, tool definitions and results, and the
+current user message are retained; optional older context is removed first. If required context
+does not fit, the API reports `CONTEXT_BUDGET_EXCEEDED`. Character estimates are not model
+token counts and cannot guarantee every provider's token limit.
 
 For Kubernetes, configure these four variables in
 `pslabs2/infra`'s `apps/cloned-chat/values.yaml`, using
 `http://ollama.ollama.svc.cluster.local:11434` for `EMBEDDING_OLLAMA_URL`, and add
-`embeddinggemma` to the shared Ollama deployment's `MODELS` list. Keep the existing chat model
+both `embeddinggemma` and `qwen3-embedding:0.6b` to the shared Ollama deployment's `MODELS` list. Keep the existing chat model
 in that list. Syncing the model preload restarts the single-replica Ollama deployment; existing
 CPU/memory limits and its one-loaded-model policy still apply.
 

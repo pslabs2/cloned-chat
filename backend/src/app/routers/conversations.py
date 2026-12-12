@@ -13,10 +13,16 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import conversations as service
+from ..config import get_settings
+from ..context import ContextBudgetExceeded
 from ..database import get_session
+from ..embeddings import DEFAULT_EMBEDDING_MODEL
 from ..llm import Retract, ToolEnd, ToolStart, UnknownModelError
 from ..mcp import UnknownMcpServerError
 from ..models import Conversation
+from ..retrieval import retrieve_older
+from ..schemas import Message as LlmMessage
+from ..schemas import validate_embedding_model
 from .chat import Mcp, Registry, _sse
 
 logger = logging.getLogger(__name__)
@@ -62,6 +68,9 @@ class Generate(BaseModel):
     retry: bool = False
     model: str | None = None
     mcp_servers: list[str] | None = None
+    embedding_model: str = DEFAULT_EMBEDDING_MODEL
+
+    _validate_embedding_model = field_validator("embedding_model")(validate_embedding_model)
 
     @field_validator("content")
     @classmethod
@@ -135,6 +144,19 @@ async def generate(
         raise HTTPException(422, f"Unknown MCP server: {exc}") from None
     await service.recover_stale(session)
     message_id, history = await service.start_generation(session, conversation_id, body.content)
+    provider_error = None
+    try:
+        provider = registry.get(model_id)
+        if hasattr(provider, "preflight"):
+            await provider.preflight(
+                [LlmMessage(role=m.role, content=m.content) for m in history], servers
+            )
+    except ContextBudgetExceeded:
+        await service.finish_generation(message_id, "", "failed")
+        raise HTTPException(400, detail={"code": "CONTEXT_BUDGET_EXCEEDED"}) from None
+    except Exception as exc:
+        provider_error = exc
+        provider = None
 
     async def events():
         heartbeat = asyncio.create_task(service.heartbeat(message_id))
@@ -143,7 +165,31 @@ async def generate(
         finalized = False
         try:
             yield _sse("message", {"id": str(message_id)})
-            async for item in registry.get(model_id).stream(history, servers):
+            if provider_error is not None:
+                raise provider_error
+            assert provider is not None
+            settings = get_settings()
+            latest = history[-1:]
+            previous = history[:-1]
+            count = settings.history_recent_messages
+            recent = previous[-count:] if count else []
+            older = previous[:-count] if count else previous
+            retrieved = (
+                await retrieve_older(
+                    session,
+                    conversation_id,
+                    older,
+                    latest[0].content,
+                    body.embedding_model,
+                    settings,
+                )
+                if latest
+                else []
+            )
+            context = [
+                LlmMessage(role=m.role, content=m.content) for m in [*retrieved, *recent, *latest]
+            ]
+            async for item in provider.stream(context, servers):
                 if isinstance(item, Retract):
                     text = ""
                 elif isinstance(item, ToolStart):
@@ -161,6 +207,12 @@ async def generate(
             yield _sse("done", {})
         except asyncio.CancelledError:
             raise
+        except ContextBudgetExceeded:
+            await service.finish_generation(message_id, "", "failed")
+            finalized = True
+            yield _sse(
+                "error", {"code": "CONTEXT_BUDGET_EXCEEDED", "message": "Context budget exceeded"}
+            )
         except Exception as exc:
             logger.exception("Conversation generation failed")
             status = "failed"

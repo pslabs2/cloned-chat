@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: postgres:17-alpine
+    image: ghcr.io/pslabs2/infra/cloned-chat-postgres:17-pgvector-v1.0.0
     environment:
       POSTGRES_USER: chat
       POSTGRES_DB: chat

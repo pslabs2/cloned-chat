@@ -29,6 +29,11 @@ class Settings(BaseSettings):
     embedding_model: str = Field(default="embeddinggemma", min_length=1)
     embedding_dimensions: int = Field(default=768, gt=0)
     embedding_ollama_url: str = Field(default="http://localhost:11434", min_length=1)
+    history_recent_messages: int = Field(default=20, ge=0)
+    history_retrieved_messages: int = Field(default=5, ge=0)
+    context_window_characters: int = Field(default=40000, gt=0)
+    context_output_reserve_characters: int = Field(default=8000, ge=0)
+    context_tool_reserve_characters: int = Field(default=4000, ge=0)
 
     # Streamable HTTP endpoint of a kubernetes-mcp-server whose tools the agent may use,
     # e.g. http://kubernetes-mcp-server.mcp.svc.cluster.local:8080/mcp. Empty disables it.

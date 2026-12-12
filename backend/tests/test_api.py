@@ -75,6 +75,23 @@ def test_chat_rejects_empty_messages() -> None:
     assert client.post("/api/chat", json={"messages": []}).status_code == 422
 
 
+@pytest.mark.parametrize("model", ["embeddinggemma", "qwen3-embedding:0.6b"])
+def test_chat_accepts_supported_embedding_models(model: str) -> None:
+    response = client.post(
+        "/api/chat",
+        json={"messages": [{"role": "user", "content": "hi"}], "embedding_model": model},
+    )
+    assert response.status_code == 200
+
+
+def test_chat_rejects_unknown_embedding_model() -> None:
+    response = client.post(
+        "/api/chat",
+        json={"messages": [{"role": "user", "content": "hi"}], "embedding_model": "unknown"},
+    )
+    assert response.status_code == 422
+
+
 class _ReplyProvider:
     def __init__(self, reply: str) -> None:
         self.reply = reply
@@ -101,6 +118,8 @@ def test_models_lists_configured_models_with_default_first() -> None:
             {"id": "ollama:llama3.2:3b", "provider": "ollama", "name": "llama3.2:3b"},
         ],
         "default": "google_genai:gemini-3.5-flash-lite",
+        "embedding_models": ["embeddinggemma", "qwen3-embedding:0.6b"],
+        "default_embedding_model": "embeddinggemma",
     }
 
 
@@ -227,6 +246,65 @@ def test_agent_runs_tool_calls_before_answering() -> None:
     assert events[5][1] == {"id": "call_1", "status": "success", "output": "42"}
     assert _rendered_text(events) == "It is 42"  # pre-tool text and tool output dropped
     assert isinstance(model.seen[1][-1], ToolMessage)
+
+
+def test_context_overflow_before_stream_returns_400_without_calling_model() -> None:
+    model = _ToolFakeModel(messages=iter([AIMessage(content="not called")]), seen=[])
+    settings = Settings(
+        llm_system_prompt="x" * 1000,
+        context_window_characters=1000,
+        context_output_reserve_characters=0,
+        context_tool_reserve_characters=0,
+    )
+    _use_providers({"fake:model": McpAgentProvider(model, settings, McpServers())})
+    try:
+        response = client.post(
+            "/api/chat", json={"messages": [{"role": "user", "content": "hello"}]}
+        )
+    finally:
+        _use_echo()
+    assert response.status_code == 400
+    assert response.json()["detail"]["code"] == "CONTEXT_BUDGET_EXCEEDED"
+    assert model.seen == []
+
+
+def test_context_overflow_after_tool_is_streamed_without_second_model_call() -> None:
+    @tool
+    def large_result() -> str:
+        """Return a large result."""
+        return "x" * 4000
+
+    model = _ToolFakeModel(
+        messages=iter(
+            [
+                AIMessage(
+                    content="",
+                    tool_calls=[{"name": "large_result", "args": {}, "id": "call_1"}],
+                ),
+                AIMessage(content="not called"),
+            ]
+        ),
+        seen=[],
+    )
+    settings = Settings(
+        llm_system_prompt="",
+        context_window_characters=2000,
+        context_output_reserve_characters=0,
+        context_tool_reserve_characters=0,
+    )
+    _use_providers(
+        {"fake:model": AgentProvider(build_agent(model, settings, tools=[large_result]))}
+    )
+    try:
+        response = client.post(
+            "/api/chat", json={"messages": [{"role": "user", "content": "hello"}]}
+        )
+    finally:
+        _use_echo()
+    assert response.status_code == 200
+    assert "CONTEXT_BUDGET_EXCEEDED" in response.text
+    assert "event: error" in response.text
+    assert len(model.seen) == 1
 
 
 class _FakeMcpClient:

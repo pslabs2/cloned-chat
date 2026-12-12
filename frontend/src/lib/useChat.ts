@@ -4,7 +4,7 @@ import {
   streamChat, type Conversation, type Message, type ToolCall,
 } from './api'
 
-export function useChat(model?: string, mcpServers?: string[]) {
+export function useChat(model?: string, mcpServers?: string[], embeddingModel?: string) {
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [conversationId, setConversationId] = useState<string | null>(null)
   const [messages, setMessages] = useState<Message[]>([])
@@ -67,7 +67,7 @@ export function useChat(model?: string, mcpServers?: string[]) {
         setMessages((prev) => prev.map((m) => m.id === assistant.id ? update(m) : m))
       const updateTools = (update: (tools: ToolCall[]) => ToolCall[]) =>
         updateAssistant((m) => ({ ...m, tools: update(m.tools ?? []) }))
-      await streamChat(history, { model, mcpServers, conversationId: id, retry: !text }, {
+      await streamChat(history, { model, embeddingModel, mcpServers, conversationId: id, retry: !text }, {
         signal: controller.signal,
         onToken: (token) => updateAssistant((m) => ({ ...m, content: m.content + token })),
         onRetract: () => updateAssistant((m) => ({ ...m, content: '' })),
@@ -93,7 +93,7 @@ export function useChat(model?: string, mcpServers?: string[]) {
       }
       setIsStreaming(false)
     }
-  }, [busy, conversationId, isStreaming, messages, model, mcpServers, refresh])
+  }, [busy, conversationId, isStreaming, messages, model, embeddingModel, mcpServers, refresh])
 
   const reset = useCallback(() => {
     setConversationId(null)

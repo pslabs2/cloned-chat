@@ -9,9 +9,9 @@ import { useMcpServers } from './lib/useMcpServers'
 import { useModels } from './lib/useModels'
 
 export default function App() {
-  const { models, selected, select } = useModels()
+  const { models, selected, select, embeddingModels, embeddingModel, selectEmbedding } = useModels()
   const mcp = useMcpServers()
-  const chat = useChat(selected, mcp.enabled)
+  const chat = useChat(selected, mcp.enabled, embeddingModel)
   const [sidebar, setSidebar] = useState(true)
   const locked = chat.isStreaming || chat.busy || chat.messages.some((m) => m.status === 'streaming')
 
@@ -42,6 +42,15 @@ export default function App() {
           <button className="ghost" onClick={() => setSidebar(!sidebar)} aria-expanded={sidebar} aria-label="Toggle conversation history">☰</button>
           <span className="brand">Chat</span>
           <ModelPicker models={models} selected={selected} onSelect={select} disabled={locked} />
+          {embeddingModels.length > 0 && <details className="settings">
+            <summary>Settings</summary>
+            <label>
+              Embedding model{' '}
+              <select value={embeddingModel} onChange={(e) => selectEmbedding(e.target.value)} disabled={locked}>
+                {embeddingModels.map((id) => <option key={id} value={id}>{id}</option>)}
+              </select>
+            </label>
+          </details>}
           <VersionInfo />
           <button className="ghost" onClick={newChat} disabled={locked}>New chat</button>
         </header>

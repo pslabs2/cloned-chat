@@ -2,10 +2,11 @@ import { useCallback, useEffect, useState } from 'react'
 import { fetchModels, type ModelInfo } from './api'
 
 const STORAGE_KEY = 'chat.model'
+const EMBEDDING_STORAGE_KEY = 'chat.embeddingModel'
 
-function readStored(): string | null {
+function readStored(key: string): string | null {
   try {
-    return localStorage.getItem(STORAGE_KEY)
+    return localStorage.getItem(key)
   } catch {
     return null
   }
@@ -15,15 +16,20 @@ function readStored(): string | null {
 export function useModels() {
   const [models, setModels] = useState<ModelInfo[]>([])
   const [selected, setSelected] = useState<string | undefined>()
+  const [embeddingModels, setEmbeddingModels] = useState<string[]>([])
+  const [embeddingModel, setEmbeddingModel] = useState<string | undefined>()
 
   useEffect(() => {
     const controller = new AbortController()
     fetchModels(controller.signal)
-      .then(({ models, default: fallback }) => {
+      .then(({ models, default: fallback, embedding_models = [], default_embedding_model }) => {
         setModels(models)
         // A remembered model may no longer be offered; fall back to the server default.
-        const stored = readStored()
+        const stored = readStored(STORAGE_KEY)
         setSelected(models.some((m) => m.id === stored) ? stored! : fallback)
+        const storedEmbedding = readStored(EMBEDDING_STORAGE_KEY)
+        setEmbeddingModels(embedding_models)
+        setEmbeddingModel(embedding_models.includes(storedEmbedding ?? '') ? storedEmbedding! : default_embedding_model)
       })
       // Leave `selected` unset so chat requests use the server's default model.
       .catch(() => {})
@@ -39,5 +45,14 @@ export function useModels() {
     }
   }, [])
 
-  return { models, selected, select }
+  const selectEmbedding = useCallback((id: string) => {
+    setEmbeddingModel(id)
+    try {
+      localStorage.setItem(EMBEDDING_STORAGE_KEY, id)
+    } catch {
+      // Storage may be unavailable.
+    }
+  }, [])
+
+  return { models, selected, select, embeddingModels, embeddingModel, selectEmbedding }
 }

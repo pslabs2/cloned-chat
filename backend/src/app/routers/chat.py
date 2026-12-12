@@ -5,6 +5,8 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 
+from ..context import ContextBudgetExceeded
+from ..embeddings import DEFAULT_EMBEDDING_MODEL, EMBEDDING_MODELS
 from ..llm import ModelRegistry, Retract, ToolEnd, ToolStart, UnknownModelError, get_registry
 from ..mcp import McpServers, UnknownMcpServerError, get_mcp_servers
 from ..schemas import ChatRequest, McpServerInfo, McpServerList, ModelInfo, ModelList
@@ -25,7 +27,12 @@ async def list_models(registry: Registry) -> ModelList:
     for model_id in registry.model_ids:
         provider, _, name = model_id.partition(":")
         models.append(ModelInfo(id=model_id, provider=provider, name=name or provider))
-    return ModelList(models=models, default=registry.default)
+    return ModelList(
+        models=models,
+        default=registry.default,
+        embedding_models=list(EMBEDDING_MODELS),
+        default_embedding_model=DEFAULT_EMBEDDING_MODEL,
+    )
 
 
 @router.get("/mcp-servers")
@@ -56,12 +63,23 @@ async def chat(req: ChatRequest, registry: Registry, mcp: Mcp) -> StreamingRespo
         mcp_servers = mcp.resolve(req.mcp_servers)
     except UnknownMcpServerError as exc:
         raise HTTPException(422, f"Unknown MCP server: {exc}") from None
+    provider_error = None
+    try:
+        provider = registry.get(model_id)
+        if hasattr(provider, "preflight"):
+            await provider.preflight(req.messages, mcp_servers)
+    except ContextBudgetExceeded:
+        raise HTTPException(400, detail={"code": "CONTEXT_BUDGET_EXCEEDED"}) from None
+    except Exception as exc:
+        provider_error = exc
+        provider = None
 
     async def events() -> AsyncIterator[str]:
         try:
-            # Built here so a misconfigured provider (e.g. missing API key) surfaces as an
-            # `error` event like any other provider failure.
-            async for item in registry.get(model_id).stream(req.messages, mcp_servers):
+            if provider_error is not None:
+                raise provider_error
+            assert provider is not None
+            async for item in provider.stream(req.messages, mcp_servers):
                 if isinstance(item, Retract):
                     yield _sse("retract", {})
                 elif isinstance(item, ToolStart):
@@ -73,6 +91,10 @@ async def chat(req: ChatRequest, registry: Registry, mcp: Mcp) -> StreamingRespo
                 else:
                     yield _sse("token", {"content": item})
             yield _sse("done", {})
+        except ContextBudgetExceeded:
+            yield _sse(
+                "error", {"code": "CONTEXT_BUDGET_EXCEEDED", "message": "Context budget exceeded"}
+            )
         except Exception as exc:  # surface provider errors to the client
             yield _sse("error", {"message": str(exc)})
 

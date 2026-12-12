@@ -1,8 +1,4 @@
-"""Lazy, provider-independent embeddings for future vector storage consumers.
-
-No chat, persistence, or startup path calls this service. Providers implement LangChain's
-`Embeddings` interface; only the factory knows how to configure Ollama.
-"""
+"""Lazy, provider-independent embeddings."""
 
 import logging
 import math
@@ -17,6 +13,8 @@ from .config import Settings, get_settings
 
 logger = logging.getLogger(__name__)
 
+EMBEDDING_MODELS = ("embeddinggemma", "qwen3-embedding:0.6b")
+DEFAULT_EMBEDDING_MODEL = "embeddinggemma"
 _PROVIDER_ERRORS = (HTTPError, ResponseError, ConnectionError, ValueError, IndexError, KeyError)
 
 
@@ -67,12 +65,17 @@ class EmbeddingService:
             )
 
 
-def build_embeddings(settings: Settings) -> EmbeddingService:
+def build_embeddings(settings: Settings, model: str | None = None) -> EmbeddingService:
     if settings.embedding_provider != "ollama":
         logger.error("Unsupported embedding provider: %r", settings.embedding_provider)
         raise ValueError(f"Unsupported embedding provider: {settings.embedding_provider!r}")
+    if model is not None:
+        if model not in EMBEDDING_MODELS:
+            raise ValueError(f"Unsupported embedding model: {model!r}")
+        if settings.embedding_dimensions != 768:
+            raise EmbeddingError("Selected embedding models require 768 dimensions")
     client = OllamaEmbeddings(
-        model=settings.embedding_model,
+        model=model or settings.embedding_model,
         dimensions=settings.embedding_dimensions,
         base_url=settings.embedding_ollama_url,
         client_kwargs={"timeout": 60.0},
@@ -80,13 +83,13 @@ def build_embeddings(settings: Settings) -> EmbeddingService:
     logger.info(
         "Initialized embeddings: provider=%s model=%s dimensions=%d",
         settings.embedding_provider,
-        settings.embedding_model,
+        model or settings.embedding_model,
         settings.embedding_dimensions,
     )
     return EmbeddingService(client, settings.embedding_dimensions)
 
 
 @lru_cache
-def get_embeddings() -> EmbeddingService:
+def get_embeddings(model: str | None = None) -> EmbeddingService:
     """Build the configured service once, on first use; never contact Ollama at startup."""
-    return build_embeddings(get_settings())
+    return build_embeddings(get_settings(), model)

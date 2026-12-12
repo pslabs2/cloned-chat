@@ -111,6 +111,35 @@ def test_conversation_history_retry_and_cascade(api):
     assert client.portal.call(remaining) == []
 
 
+def test_conversation_rejects_unknown_embedding_model_before_saving(api):
+    client, provider = api
+    cid = client.post("/api/conversations").json()["id"]
+    response = client.post(
+        f"/api/conversations/{cid}/messages",
+        json={"content": "hello", "embedding_model": "unsupported"},
+    )
+    assert response.status_code == 422
+    assert client.get(f"/api/conversations/{cid}").json()["messages"] == []
+    assert provider.seen == []
+
+
+def test_conversation_reports_initial_context_overflow(api):
+    from app.context import ContextBudgetExceeded
+
+    client, provider = api
+    cid = client.post("/api/conversations").json()["id"]
+
+    async def preflight(messages, mcp_servers):
+        raise ContextBudgetExceeded()
+
+    provider.preflight = preflight
+    response = client.post(f"/api/conversations/{cid}/messages", json={"content": "too long"})
+    assert response.status_code == 400
+    assert response.json()["detail"]["code"] == "CONTEXT_BUDGET_EXCEEDED"
+    assert provider.seen == []
+    assert client.get(f"/api/conversations/{cid}").json()["messages"][-1]["status"] == "failed"
+
+
 def test_stale_stream_recovery(api):
     client, _ = api
     cid = client.post("/api/conversations").json()["id"]
@@ -160,3 +189,120 @@ def test_stopped_stream_saves_user_and_releases_conversation(api):
         "event: done"
         in client.post(f"/api/conversations/{cid}/messages", json={"content": "continue"}).text
     )
+
+
+def test_retrieval_caches_and_isolates_models_and_conversations(api, monkeypatch):
+    from sqlalchemy import text
+
+    from app import retrieval
+    from app.embeddings import EMBEDDING_MODELS
+
+    client, _ = api
+    cid = client.post("/api/conversations").json()["id"]
+    other_cid = client.post("/api/conversations").json()["id"]
+    for conversation, content in [(cid, "alpha"), (cid, "beta"), (other_cid, "intruder")]:
+        client.post(f"/api/conversations/{conversation}/messages", json={"content": content})
+
+    class FakeEmbeddings:
+        def __init__(self, model):
+            self.model = model
+            self.calls = []
+
+        def vector(self, content):
+            if content == "intruder":
+                return [1.0, 0.0] + [0.0] * 766
+            first = content == ("alpha" if self.model == "embeddinggemma" else "beta")
+            return ([0.9, 0.1] if first else [0.0, 1.0]) + [0.0] * 766
+
+        async def aembed_documents(self, texts):
+            self.calls.append(texts)
+            return [self.vector(value) for value in texts]
+
+        async def aembed_query(self, query):
+            return [1.0, 0.0] + [0.0] * 766
+
+    clients = {model: FakeEmbeddings(model) for model in EMBEDDING_MODELS}
+    monkeypatch.setattr(retrieval, "get_embeddings", clients.__getitem__)
+
+    async def run():
+        async with get_session_factory()() as session:
+            messages = [m for m in await retrieval_messages(session) if m.role == "user"]
+            settings = get_settings()
+            settings.history_retrieved_messages = 1
+            gemma = await retrieval.retrieve_older(
+                session, uuid.UUID(cid), messages, "query", "embeddinggemma", settings
+            )
+            again = await retrieval.retrieve_older(
+                session, uuid.UUID(cid), messages, "query", "embeddinggemma", settings
+            )
+            qwen = await retrieval.retrieve_older(
+                session, uuid.UUID(cid), messages, "query", "qwen3-embedding:0.6b", settings
+            )
+            counts = dict(
+                (
+                    await session.execute(
+                        text("SELECT model, count(*) FROM message_embeddings GROUP BY model")
+                    )
+                ).all()
+            )
+            return (
+                [m.content for m in gemma],
+                [m.content for m in again],
+                [m.content for m in qwen],
+                counts,
+            )
+
+    async def retrieval_messages(session):
+        return list(await session.scalars(select(Message).order_by(Message.sequence)))
+
+    gemma, again, qwen, counts = client.portal.call(run)
+    assert (gemma, again, qwen) == (["alpha"], ["alpha"], ["beta"])
+    assert counts == {"embeddinggemma": 3, "qwen3-embedding:0.6b": 3}
+    assert len(clients["embeddinggemma"].calls) == 1
+
+
+def test_long_chat_uses_relevant_older_messages_and_falls_back_to_recent(api, monkeypatch):
+    from app import retrieval
+    from app.embeddings import EmbeddingError
+
+    client, provider = api
+    cid = client.post("/api/conversations").json()["id"]
+    settings = get_settings()
+    settings.history_recent_messages = 2
+    settings.history_retrieved_messages = 1
+
+    class FakeEmbeddings:
+        fail = False
+
+        async def aembed_documents(self, texts):
+            if self.fail:
+                raise EmbeddingError("unavailable")
+            return [
+                [1.0, 0.0] + [0.0] * 766 if t == "alpha" else [0.0, 1.0] + [0.0] * 766
+                for t in texts
+            ]
+
+        async def aembed_query(self, query):
+            return [1.0, 0.0] + [0.0] * 766
+
+    embeddings = FakeEmbeddings()
+    monkeypatch.setattr(retrieval, "get_embeddings", lambda _: embeddings)
+    for content in ["alpha", "beta", "gamma"]:
+        client.post(f"/api/conversations/{cid}/messages", json={"content": content})
+    assert provider.seen[-1] == [
+        ("user", "alpha"),
+        ("user", "beta"),
+        ("assistant", "answer"),
+        ("user", "gamma"),
+    ]
+
+    embeddings.fail = True
+    client.post(
+        f"/api/conversations/{cid}/messages",
+        json={"content": "delta", "embedding_model": "qwen3-embedding:0.6b"},
+    )
+    assert provider.seen[-1] == [
+        ("user", "gamma"),
+        ("assistant", "answer"),
+        ("user", "delta"),
+    ]
