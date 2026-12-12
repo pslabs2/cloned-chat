@@ -76,6 +76,7 @@ async def retrieve_older(
                 )
             ).scalars()
         )
+        await session.commit()
         return [message for message in older if message.id in matches]
     except (EmbeddingError, SQLAlchemyError) as exc:
         logger.error(
