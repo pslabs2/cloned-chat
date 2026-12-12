@@ -78,7 +78,7 @@ async def retrieve_older(
         )
         await session.commit()
         return [message for message in older if message.id in matches]
-    except (EmbeddingError, SQLAlchemyError) as exc:
+    except (EmbeddingError, SQLAlchemyError, ValueError) as exc:
         logger.error(
             "Could not retrieve conversation context (%s); using recent history",
             type(exc).__name__,
