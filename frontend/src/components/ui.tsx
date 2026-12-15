@@ -2,7 +2,9 @@ import {
   cloneElement,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
+  useState,
   type ButtonHTMLAttributes,
   type InputHTMLAttributes,
   type ReactElement,
@@ -10,6 +12,8 @@ import {
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
 } from 'react'
+import { createPortal } from 'react-dom'
+import { getTooltipPosition } from '../lib/tooltip-position'
 
 type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger'
 
@@ -35,7 +39,6 @@ export function IconButton({ className = '', label, ...props }: IconButtonProps)
       className={`ui-icon-button ${className}`}
       variant="ghost"
       aria-label={label}
-      title={label}
       {...props}
     />
   )
@@ -66,11 +69,72 @@ interface TooltipProps {
 
 export function Tooltip({ content, children }: TooltipProps) {
   const id = useId()
-  const describedBy = [children.props['aria-describedby'], id].filter(Boolean).join(' ')
+  const triggerRef = useRef<HTMLSpanElement>(null)
+  const tooltipRef = useRef<HTMLSpanElement>(null)
+  const [hovered, setHovered] = useState(false)
+  const [focused, setFocused] = useState(false)
+  const [dismissed, setDismissed] = useState(false)
+  const [position, setPosition] = useState<{ left: number; top: number } | null>(null)
+  const open = (hovered || focused) && !dismissed
+  const describedBy = [children.props['aria-describedby'], open ? id : undefined].filter(Boolean).join(' ') || undefined
+
+  useEffect(() => {
+    if (!open) return
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setHovered(triggerRef.current?.matches(':hover') ?? false)
+        setDismissed(true)
+      }
+    }
+    document.addEventListener('keydown', dismiss)
+    return () => document.removeEventListener('keydown', dismiss)
+  }, [open])
+
+  useLayoutEffect(() => {
+    if (!open) return
+    const updatePosition = () => {
+      if (!triggerRef.current || !tooltipRef.current) return
+      setPosition(getTooltipPosition(
+        triggerRef.current.getBoundingClientRect(),
+        tooltipRef.current.getBoundingClientRect(),
+        { width: window.innerWidth, height: window.innerHeight },
+      ))
+    }
+    updatePosition()
+    window.addEventListener('resize', updatePosition)
+    window.addEventListener('scroll', updatePosition, true)
+    return () => {
+      window.removeEventListener('resize', updatePosition)
+      window.removeEventListener('scroll', updatePosition, true)
+    }
+  }, [open, content])
+
   return (
-    <span className="ui-tooltip">
+    <span
+      className="ui-tooltip"
+      ref={triggerRef}
+      onPointerEnter={() => {
+        if (!hovered && !focused) setDismissed(false)
+        setHovered(true)
+      }}
+      onPointerLeave={() => setHovered(false)}
+      onFocus={() => {
+        if (!hovered && !focused) setDismissed(false)
+        setFocused(true)
+      }}
+      onBlur={() => setFocused(false)}
+    >
       {cloneElement(children, { 'aria-describedby': describedBy })}
-      <span className="ui-tooltip-content" id={id} role="tooltip">{content}</span>
+      {open && createPortal(
+        <span
+          ref={tooltipRef}
+          className="ui-tooltip-positioner"
+          style={{ left: position?.left ?? 0, top: position?.top ?? 0, visibility: position ? 'visible' : 'hidden' }}
+        >
+          <span className="ui-tooltip-content" id={id} role="tooltip">{content}</span>
+        </span>,
+        document.body,
+      )}
     </span>
   )
 }
