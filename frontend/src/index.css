@@ -197,6 +197,7 @@ code, pre { font-family: var(--font-mono); }
   transform: translate(-50%, 0);
 }
 .ui-popover-root { position: relative; display: inline-flex; }
+.tools-menu .ui-popover-root { position: static; }
 .ui-popover-trigger {
   display: inline-flex;
   align-items: center;
