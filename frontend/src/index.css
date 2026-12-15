@@ -143,7 +143,7 @@ code, pre { font-family: var(--font-mono); }
   line-height: 1;
   transition: background-color var(--motion-fast), border-color var(--motion-fast), color var(--motion-fast);
 }
-.ui-button:hover:not(:disabled) { background: var(--surface-hover); }
+.ui-button[data-variant='secondary']:hover:not(:disabled) { background: var(--surface-hover); }
 .ui-button[data-variant='primary'] {
   border-color: transparent;
   background: var(--primary);
