@@ -1,4 +1,4 @@
-# Frontend
+# Pukar Labs frontend
 
 Vite + React + TypeScript chat UI.
 
@@ -17,6 +17,8 @@ replacing the existing React/Vite stack. Midnight Indigo is the default dark
 theme; Settings offers Dark, Light, and System. The choice is stored as
 `cloned-chat-theme` in `localStorage`, and a small bootstrap in `index.html`
 applies it before the app loads. Missing or invalid preferences fall back to dark.
+Settings is at the bottom of the conversation sidebar; its About section shows
+the frontend and backend versions and build commits.
 
 The dark semantic palette is `--background: #101116`, `--sidebar: #17181F`,
 `--surface: #1E2029`, `--surface-elevated: #252732`,
