@@ -20,8 +20,8 @@ export function MessageList({ messages, isStreaming, onRetry }: Props) {
   if (messages.length === 0) {
     return (
       <div className="empty">
-        <h1>How can I help you today?</h1>
-        <p>Ask anything to get started.</p>
+        <h1>What can we build today?</h1>
+        <p>Experiment. Build. Explore.</p>
       </div>
     )
   }

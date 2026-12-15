@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Menu, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Menu, Pencil, Plus, Settings, Trash2 } from 'lucide-react'
+import { Brand } from './components/Brand'
 import { Composer } from './components/Composer'
 import { MessageList } from './components/MessageList'
 import { ModelPicker } from './components/ModelPicker'
@@ -32,6 +33,7 @@ export default function App() {
   return (
     <div className="layout">
       {sidebar && <aside className="sidebar" aria-label="Conversation history">
+        <Brand />
         <Button className="new-chat" onClick={newChat} disabled={locked}>
           <Plus aria-hidden size={16} />
           New chat
@@ -54,6 +56,30 @@ export default function App() {
             </Tooltip>
           </div>)}
         </nav>
+        <details className="settings">
+          <summary><Settings size={17} aria-hidden /> Settings</summary>
+          <div className="settings-panel">
+            <label>
+              Appearance
+              <Dropdown value={theme} onChange={(e) => setTheme(getThemePreference(e.target.value))}
+                aria-label="Color theme">
+                <option value="dark">Dark</option>
+                <option value="light">Light</option>
+                <option value="system">System</option>
+              </Dropdown>
+            </label>
+            {embeddingModels.length > 0 && <label>
+              Embedding model
+              <Dropdown value={embeddingModel} onChange={(e) => selectEmbedding(e.target.value)} disabled={locked}>
+                {embeddingModels.map((id) => <option key={id} value={id}>{id}</option>)}
+              </Dropdown>
+            </label>}
+            <details className="settings-about">
+              <summary>About</summary>
+              <VersionInfo />
+            </details>
+          </div>
+        </details>
       </aside>}
       <div className="app">
         <header className="header">
@@ -64,32 +90,9 @@ export default function App() {
                 <Menu aria-hidden size={18} />
               </IconButton>
             </Tooltip>
-            <span className="brand">Chat</span>
           </div>
           <div className="header-primary">
             <ModelPicker models={models} selected={selected} onSelect={select} disabled={locked} />
-          </div>
-          <div className="header-actions">
-            <details className="settings">
-              <summary>Settings</summary>
-              <div className="settings-panel">
-                <label>
-                  Appearance
-                  <Dropdown value={theme} onChange={(e) => setTheme(getThemePreference(e.target.value))}
-                    aria-label="Color theme">
-                    <option value="dark">Dark</option>
-                    <option value="light">Light</option>
-                    <option value="system">System</option>
-                  </Dropdown>
-                </label>
-                {embeddingModels.length > 0 && <label>
-                  Embedding model
-                  <Dropdown value={embeddingModel} onChange={(e) => selectEmbedding(e.target.value)} disabled={locked}>
-                    {embeddingModels.map((id) => <option key={id} value={id}>{id}</option>)}
-                  </Dropdown>
-                </label>}
-              </div>
-            </details>
           </div>
         </header>
         <main className="main">
@@ -101,7 +104,6 @@ export default function App() {
             disabled={locked && !chat.isStreaming}
             actions={<ToolsMenu servers={mcp.servers} enabled={mcp.enabled ?? []}
               onToggle={mcp.toggle} onOpen={mcp.refresh} />} />
-          <div className="footer-meta"><VersionInfo /></div>
         </footer>
       </div>
     </div>

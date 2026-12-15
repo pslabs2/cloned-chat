@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
-import { streamChat } from '../src/lib/api.ts'
+import { fetchApiVersion, streamChat } from '../src/lib/api.ts'
 
 const originalFetch = globalThis.fetch
 afterEach(() => { globalThis.fetch = originalFetch })
@@ -14,6 +14,19 @@ function mockStream(chunks: string[]) {
     },
   }))
 }
+
+test('fetches backend version and commit for About', async () => {
+  globalThis.fetch = async (url) => {
+    assert.equal(url, '/api/version')
+    return Response.json({ version: '0.1.0', commit: 'abcdef1234567' })
+  }
+  assert.deepEqual(await fetchApiVersion(), { version: '0.1.0', commit: 'abcdef1234567' })
+})
+
+test('reports an unavailable backend version instead of displaying stale build information', async () => {
+  globalThis.fetch = async () => new Response(null, { status: 503 })
+  await assert.rejects(fetchApiVersion(), /503/)
+})
 
 test('reads multiple chunks until the done event', async () => {
   mockStream([
