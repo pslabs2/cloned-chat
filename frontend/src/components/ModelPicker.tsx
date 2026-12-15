@@ -1,4 +1,5 @@
 import type { ModelInfo } from '../lib/api'
+import { Dropdown } from './ui'
 
 const PROVIDER_LABELS: Record<string, string> = {
   anthropic: 'Anthropic',
@@ -18,7 +19,7 @@ interface Props {
 export function ModelPicker({ models, selected, onSelect, disabled }: Props) {
   if (models.length === 0) return null
   return (
-    <select
+    <Dropdown
       className="model-picker"
       value={selected}
       onChange={(e) => onSelect(e.target.value)}
@@ -32,6 +33,6 @@ export function ModelPicker({ models, selected, onSelect, disabled }: Props) {
             : `${PROVIDER_LABELS[m.provider] ?? m.provider} · ${m.name}`}
         </option>
       ))}
-    </select>
+    </Dropdown>
   )
 }

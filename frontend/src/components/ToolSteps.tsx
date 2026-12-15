@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Check, Square, X } from 'lucide-react'
 import type { ToolCall, ToolStatus } from '../lib/api'
 
 const STATUS_LABEL: Record<ToolStatus, string> = {
@@ -23,7 +24,11 @@ function ToolStep({ tool }: { tool: ToolCall }) {
           <span className="spinner" role="img" aria-label={STATUS_LABEL.running} />
         ) : (
           <span className="tool-status" role="img" aria-label={STATUS_LABEL[tool.status]}>
-            {tool.status === 'success' ? '✓' : tool.status === 'error' ? '✕' : '■'}
+            {tool.status === 'success'
+              ? <Check aria-hidden size={14} />
+              : tool.status === 'error'
+                ? <X aria-hidden size={14} />
+                : <Square aria-hidden size={12} fill="currentColor" />}
           </span>
         )}
         <code className="tool-name">{tool.name}</code>

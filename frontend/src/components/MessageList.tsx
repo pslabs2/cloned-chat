@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import type { Message } from '../lib/api'
 import { ToolSteps } from './ToolSteps'
+import { Button } from './ui'
 
 interface Props {
   messages: Message[]
@@ -12,7 +13,8 @@ export function MessageList({ messages, isStreaming, onRetry }: Props) {
   const endRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth' })
+    const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
+    endRef.current?.scrollIntoView({ behavior })
   }, [messages])
 
   if (messages.length === 0) {
@@ -38,7 +40,7 @@ export function MessageList({ messages, isStreaming, onRetry }: Props) {
                 <div className="message-status">
                   {m.status === 'streaming' ? 'Response in progress' : m.status === 'failed' ? 'Response failed' : 'Response stopped'}
                   {m.status === 'failed' && i === messages.length - 1 && (
-                    <button className="ghost" onClick={onRetry} disabled={isStreaming}>Retry</button>
+                    <Button variant="ghost" onClick={onRetry} disabled={isStreaming}>Retry</Button>
                   )}
                 </div>
               )}

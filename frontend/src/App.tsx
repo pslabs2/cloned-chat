@@ -1,18 +1,23 @@
 import { useState } from 'react'
+import { Menu, Pencil, Plus, Trash2 } from 'lucide-react'
 import { Composer } from './components/Composer'
 import { MessageList } from './components/MessageList'
 import { ModelPicker } from './components/ModelPicker'
 import { ToolsMenu } from './components/ToolsMenu'
+import { Button, Dropdown, IconButton, Tooltip } from './components/ui'
 import { VersionInfo } from './components/VersionInfo'
 import { useChat } from './lib/useChat'
 import { useMcpServers } from './lib/useMcpServers'
 import { useModels } from './lib/useModels'
+import { getThemePreference } from './lib/theme'
+import { useTheme } from './lib/useTheme'
 
 export default function App() {
   const { models, selected, select, embeddingModels, embeddingModel, selectEmbedding } = useModels()
   const mcp = useMcpServers()
   const chat = useChat(selected, mcp.enabled, embeddingModel)
   const [sidebar, setSidebar] = useState(true)
+  const { theme, setTheme } = useTheme()
   const locked = chat.isStreaming || chat.busy || chat.messages.some((m) => m.status === 'streaming')
 
   const newChat = () => { chat.reset(); mcp.reset() }
@@ -27,35 +32,64 @@ export default function App() {
   return (
     <div className="layout">
       {sidebar && <aside className="sidebar" aria-label="Conversation history">
-        <button className="ghost" onClick={newChat} disabled={locked}>New chat</button>
+        <Button className="new-chat" onClick={newChat} disabled={locked}>
+          <Plus aria-hidden size={16} />
+          New chat
+        </Button>
         <nav aria-label="Conversations">
           {chat.conversations.map((c) => <div className="conversation" key={c.id}>
-            <button className="conversation-title" aria-current={c.id === chat.conversationId ? 'page' : undefined}
-              onClick={() => void chat.open(c.id)} disabled={locked} title={c.title}>{c.title}</button>
-            <button className="conversation-action" onClick={() => rename(c.id, c.title)} disabled={locked} aria-label={`Rename ${c.title}`}>✎</button>
-            <button className="conversation-action" onClick={() => remove(c.id)} disabled={locked} aria-label={`Delete ${c.title}`}>×</button>
+            <Button className="conversation-title" variant="ghost" aria-current={c.id === chat.conversationId ? 'page' : undefined}
+              onClick={() => void chat.open(c.id)} disabled={locked} title={c.title}>{c.title}</Button>
+            <Tooltip content={`Rename ${c.title}`}>
+              <IconButton className="conversation-action" label={`Rename ${c.title}`}
+                onClick={() => rename(c.id, c.title)} disabled={locked}>
+                <Pencil aria-hidden size={15} />
+              </IconButton>
+            </Tooltip>
+            <Tooltip content={`Delete ${c.title}`}>
+              <IconButton className="conversation-action" label={`Delete ${c.title}`}
+                onClick={() => remove(c.id)} disabled={locked}>
+                <Trash2 aria-hidden size={15} />
+              </IconButton>
+            </Tooltip>
           </div>)}
         </nav>
       </aside>}
       <div className="app">
         <header className="header">
           <div className="header-leading">
-            <button className="ghost" onClick={() => setSidebar(!sidebar)} aria-expanded={sidebar} aria-label="Toggle conversation history">☰</button>
+            <Tooltip content={sidebar ? 'Hide conversation history' : 'Show conversation history'}>
+              <IconButton label="Toggle conversation history" onClick={() => setSidebar(!sidebar)}
+                aria-expanded={sidebar}>
+                <Menu aria-hidden size={18} />
+              </IconButton>
+            </Tooltip>
             <span className="brand">Chat</span>
           </div>
           <div className="header-primary">
             <ModelPicker models={models} selected={selected} onSelect={select} disabled={locked} />
           </div>
           <div className="header-actions">
-            {embeddingModels.length > 0 && <details className="settings">
+            <details className="settings">
               <summary>Settings</summary>
-              <label>
-                Embedding model{' '}
-                <select value={embeddingModel} onChange={(e) => selectEmbedding(e.target.value)} disabled={locked}>
-                  {embeddingModels.map((id) => <option key={id} value={id}>{id}</option>)}
-                </select>
-              </label>
-            </details>}
+              <div className="settings-panel">
+                <label>
+                  Appearance
+                  <Dropdown value={theme} onChange={(e) => setTheme(getThemePreference(e.target.value))}
+                    aria-label="Color theme">
+                    <option value="dark">Dark</option>
+                    <option value="light">Light</option>
+                    <option value="system">System</option>
+                  </Dropdown>
+                </label>
+                {embeddingModels.length > 0 && <label>
+                  Embedding model
+                  <Dropdown value={embeddingModel} onChange={(e) => selectEmbedding(e.target.value)} disabled={locked}>
+                    {embeddingModels.map((id) => <option key={id} value={id}>{id}</option>)}
+                  </Dropdown>
+                </label>}
+              </div>
+            </details>
           </div>
         </header>
         <main className="main">

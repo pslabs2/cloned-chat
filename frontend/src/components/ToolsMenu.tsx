@@ -1,5 +1,7 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useState } from 'react'
+import { Wrench } from 'lucide-react'
 import type { McpServerInfo } from '../lib/api'
+import { Popover } from './ui'
 
 interface Props {
   servers: McpServerInfo[]
@@ -13,27 +15,6 @@ interface Props {
 /** A button opening a popover to choose which MCP servers the agent may use. */
 export function ToolsMenu({ servers, enabled, onToggle, onOpen }: Props) {
   const [open, setOpen] = useState(false)
-  const rootRef = useRef<HTMLDivElement>(null)
-  const buttonRef = useRef<HTMLButtonElement>(null)
-  const popoverId = useId()
-
-  useEffect(() => {
-    if (!open) return
-    const onPointerDown = (e: PointerEvent) => {
-      if (!rootRef.current?.contains(e.target as Node)) setOpen(false)
-    }
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      setOpen(false)
-      buttonRef.current?.focus()
-    }
-    document.addEventListener('pointerdown', onPointerDown)
-    document.addEventListener('keydown', onKeyDown)
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown)
-      document.removeEventListener('keydown', onKeyDown)
-    }
-  }, [open])
 
   if (servers.length === 0) return null
 
@@ -41,27 +22,20 @@ export function ToolsMenu({ servers, enabled, onToggle, onOpen }: Props) {
   const label = `Tools: ${active} of ${servers.length} MCP servers enabled`
 
   return (
-    <div className="tools-menu" ref={rootRef}>
-      <button
-        ref={buttonRef}
-        type="button"
-        className="tools"
-        onClick={() => {
-          if (!open) onOpen()
-          setOpen(!open)
-        }}
-        aria-label={label}
-        aria-expanded={open}
-        aria-controls={popoverId}
-        title={label}
-      >
-        <ToolsIcon />
+    <div className="tools-menu">
+      <Popover
+        label={label}
+        triggerClassName="tools"
+        trigger={<>
+          <Wrench aria-hidden size={18} />
         <span className="tools-count" aria-hidden>
           {active}
         </span>
-      </button>
-      {open && (
-        <div className="tools-popover" id={popoverId} role="dialog" aria-label="MCP servers">
+        </>}
+        open={open}
+        onOpenChange={setOpen}
+        onOpen={onOpen}
+      >
           <div className="tools-popover-title">MCP servers</div>
           <p className="tools-popover-hint">Changes apply from your next message.</p>
           <ul>
@@ -87,26 +61,7 @@ export function ToolsMenu({ servers, enabled, onToggle, onOpen }: Props) {
               </li>
             ))}
           </ul>
-        </div>
-      )}
+      </Popover>
     </div>
-  )
-}
-
-function ToolsIcon() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      width="18"
-      height="18"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
-    </svg>
   )
 }
