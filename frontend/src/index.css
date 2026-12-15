@@ -243,10 +243,10 @@ code, pre { font-family: var(--font-mono); }
 .sidebar > .new-chat { width: 100%; margin-bottom: var(--space-4); }
 .conversation { display: flex; align-items: center; gap: var(--space-1); }
 .conversation-title {
+  display: block;
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  justify-content: flex-start;
   text-overflow: ellipsis;
   white-space: nowrap;
   text-align: left;
