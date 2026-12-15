@@ -3,6 +3,7 @@ import {
   createConversation, deleteConversation, getConversation, listConversations, renameConversation,
   streamChat, type Conversation, type Message, type ToolCall,
 } from './api'
+import { snapshotChatOptions } from './composer'
 
 export function useChat(model?: string, mcpServers?: string[], embeddingModel?: string) {
   const [conversations, setConversations] = useState<Conversation[]>([])
@@ -49,6 +50,7 @@ export function useChat(model?: string, mcpServers?: string[], embeddingModel?: 
     if (isStreaming || busy || messages.some((m) => m.status === 'streaming')) return
     const text = content?.trim()
     if (content !== undefined && !text) return
+    const requestOptions = snapshotChatOptions(model, mcpServers, embeddingModel)
     setError(null)
     setIsStreaming(true)
     const controller = new AbortController()
@@ -67,7 +69,7 @@ export function useChat(model?: string, mcpServers?: string[], embeddingModel?: 
         setMessages((prev) => prev.map((m) => m.id === assistant.id ? update(m) : m))
       const updateTools = (update: (tools: ToolCall[]) => ToolCall[]) =>
         updateAssistant((m) => ({ ...m, tools: update(m.tools ?? []) }))
-      await streamChat(history, { model, embeddingModel, mcpServers, conversationId: id, retry: !text }, {
+      await streamChat(history, { ...requestOptions, conversationId: id, retry: !text }, {
         signal: controller.signal,
         onToken: (token) => updateAssistant((m) => ({ ...m, content: m.content + token })),
         onRetract: () => updateAssistant((m) => ({ ...m, content: '' })),

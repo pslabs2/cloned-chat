@@ -27,3 +27,26 @@ test('renders the Pukar Labs identity, welcome, and About build fields', async (
   }
   assert.match(about, /Loading…/)
 })
+
+test('composer selectors render current integration count and model trigger', async (t) => {
+  const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' })
+  t.after(() => server.close())
+  const { ToolsMenu } = await server.ssrLoadModule('/src/components/ToolsMenu.tsx')
+  const { ModelPicker } = await server.ssrLoadModule('/src/components/ModelPicker.tsx')
+  const tools = renderToStaticMarkup(createElement(ToolsMenu, {
+    servers: [
+      { id: 'kubernetes', label: 'Kubernetes', description: 'Cluster', available: true, tools: ['pods'] },
+      { id: 'context7', label: 'Context7', description: 'Docs', available: false, tools: [] },
+    ],
+    enabled: ['context7'],
+    onToggle: () => {},
+    onOpen: () => {},
+  }))
+  assert.match(tools, /Tools: 1 of 2 MCP servers enabled/)
+  const models = renderToStaticMarkup(createElement(ModelPicker, {
+    models: [{ id: 'ollama:example', provider: 'ollama', name: 'Example' }],
+    selected: 'ollama:example',
+    onSelect: () => {},
+  }))
+  assert.match(models, /aria-label="Choose model"/)
+})

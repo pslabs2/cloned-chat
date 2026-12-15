@@ -34,3 +34,9 @@ shadows, and motion values. UI primitives cover buttons, icon buttons, inputs,
 textareas, dropdowns, tooltips, popovers, and native modal dialogs. Native
 controls retain keyboard semantics and focus states; reduced-motion preferences
 disable decorative animation and smooth scrolling.
+
+The composer follows the welcome message on an empty conversation and docks
+below messages once a chat starts. Its model and MCP selectors affect the next
+message; changes made while a response is streaming do not alter that request.
+Enter sends, Shift+Enter inserts a newline, and speech transcription appends to
+the current draft.

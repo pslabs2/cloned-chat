@@ -6,11 +6,11 @@ import {
   useRef,
   useState,
   type ButtonHTMLAttributes,
+  type ComponentPropsWithRef,
   type InputHTMLAttributes,
   type ReactElement,
   type ReactNode,
   type SelectHTMLAttributes,
-  type TextareaHTMLAttributes,
 } from 'react'
 import { createPortal } from 'react-dom'
 import { getTooltipPosition } from '../lib/tooltip-position'
@@ -51,7 +51,7 @@ export function Input({ className = '', ...props }: InputHTMLAttributes<HTMLInpu
 export function Textarea({
   className = '',
   ...props
-}: TextareaHTMLAttributes<HTMLTextAreaElement>) {
+}: ComponentPropsWithRef<'textarea'>) {
   return <textarea className={`ui-textarea ${className}`} {...props} />
 }
 

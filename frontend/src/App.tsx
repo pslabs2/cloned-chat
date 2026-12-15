@@ -91,20 +91,21 @@ export default function App() {
               </IconButton>
             </Tooltip>
           </div>
-          <div className="header-primary">
-            <ModelPicker models={models} selected={selected} onSelect={select} disabled={locked} />
-          </div>
         </header>
-        <main className="main">
-          <MessageList messages={chat.messages} isStreaming={chat.isStreaming} onRetry={chat.retry} />
+        <main className={`main${!chat.conversationId && !chat.messages.length && !chat.isStreaming ? ' main-empty' : ''}`}>
+          <div className="conversation-scroll">
+            <MessageList messages={chat.messages} isStreaming={chat.isStreaming} onRetry={chat.retry} />
+          </div>
+          <footer className="footer">
+            {chat.error && <div className="error">{chat.error}</div>}
+            <Composer onSend={chat.send} onStop={chat.stop} isStreaming={chat.isStreaming}
+              disabled={locked && !chat.isStreaming}
+              modelLabel={models.find((model) => model.id === selected)?.name}
+              tools={<ToolsMenu servers={mcp.servers} enabled={mcp.enabled ?? []}
+                onToggle={mcp.toggle} onOpen={mcp.refresh} />}
+              model={<ModelPicker models={models} selected={selected} onSelect={select} />} />
+          </footer>
         </main>
-        <footer className="footer">
-          {chat.error && <div className="error">{chat.error}</div>}
-          <Composer onSend={chat.send} onStop={chat.stop} isStreaming={chat.isStreaming}
-            disabled={locked && !chat.isStreaming}
-            actions={<ToolsMenu servers={mcp.servers} enabled={mcp.enabled ?? []}
-              onToggle={mcp.toggle} onOpen={mcp.refresh} />} />
-        </footer>
       </div>
     </div>
   )
