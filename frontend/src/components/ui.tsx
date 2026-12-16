@@ -176,7 +176,9 @@ export function Popover({
       if (!rootRef.current?.contains(target) && !contentRef.current?.contains(target)) onOpenChange(false)
     }
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
+      if (event.key !== 'Escape'
+        || !(event.target instanceof Node)
+        || (!rootRef.current?.contains(event.target) && !contentRef.current?.contains(event.target))) return
       event.preventDefault()
       event.stopPropagation()
       onOpenChange(false)
