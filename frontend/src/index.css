@@ -430,7 +430,6 @@ code, pre { font-family: var(--font-mono); }
 }
 .spinner-icon { animation: spin 0.8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
-.composer-selector-tooltip { display: inline-flex; min-width: 0; }
 .composer-selector { flex-shrink: 0; }
 .composer-selector-trigger {
   min-height: 2.25rem;
@@ -512,7 +511,6 @@ code, pre { font-family: var(--font-mono); }
   .sidebar-drawer .sidebar { width: 100%; }
   .header { padding-inline: var(--space-4); }
   .composer-selector-trigger { padding-inline: var(--space-1); }
-  .composer .ui-tooltip.composer-selector-tooltip { flex-shrink: 1; min-width: 0; max-width: 100%; }
   .composer-selector { width: 100%; min-width: 0; max-width: 100%; }
   .composer-selector-trigger { width: 100%; max-width: 100%; white-space: normal; }
   .composer-selector-trigger > span { min-width: 0; overflow-wrap: anywhere; }

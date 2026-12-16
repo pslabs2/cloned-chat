@@ -41,6 +41,7 @@ export function SingleSelectPopover({
   return (
     <Popover
       label={label}
+      showTriggerTooltip={false}
       triggerClassName="composer-selector-trigger"
       trigger={trigger}
       open={open}

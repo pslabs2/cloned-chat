@@ -1,7 +1,6 @@
 import { BrainCircuit, ChevronDown } from 'lucide-react'
 import type { ModelInfo } from '../lib/api'
 import { SingleSelectPopover, type SingleSelectOption } from './SingleSelectPopover'
-import { Tooltip } from './ui'
 
 const PROVIDER_LABELS: Record<string, string> = {
   anthropic: 'Anthropic',
@@ -27,17 +26,15 @@ export function ModelPicker({ models, selected, onSelect, loading, error }: Prop
   }))
 
   return (
-    <Tooltip className="composer-selector-tooltip" content="Language models generate the assistant's responses.">
-      <SingleSelectPopover
-        label="Choose model"
-        trigger={<><BrainCircuit size={17} aria-hidden /><span>Model</span><ChevronDown size={15} aria-hidden /></>}
-        options={options}
-        selected={selected}
-        onSelect={onSelect}
-        loading={loading}
-        error={error}
-        emptyMessage="No language models are configured."
-      />
-    </Tooltip>
+    <SingleSelectPopover
+      label="Choose model"
+      trigger={<><BrainCircuit size={17} aria-hidden /><span>Model</span><ChevronDown size={15} aria-hidden /></>}
+      options={options}
+      selected={selected}
+      onSelect={onSelect}
+      loading={loading}
+      error={error}
+      emptyMessage="No language models are configured."
+    />
   )
 }
