@@ -72,6 +72,21 @@ test('sends the selected embedding model on conversation requests', async () => 
   assert.equal(body.embedding_model, 'qwen3-embedding:0.6b')
 })
 
+test('sends the chosen model and explicitly selected integrations', async () => {
+  let body: Record<string, unknown> = {}
+  globalThis.fetch = async (_url, init) => {
+    body = JSON.parse(String(init?.body))
+    return new Response('event: done\ndata: {}\n\n')
+  }
+  await streamChat([{ role: 'user', content: 'hi' }], {
+    conversationId: '1', model: 'ollama:example', mcpServers: [],
+  }, {
+    onToken: () => {}, onRetract: () => {}, onToolStart: () => {}, onToolEnd: () => {},
+  })
+  assert.equal(body.model, 'ollama:example')
+  assert.deepEqual(body.mcp_servers, [])
+})
+
 test('explains context overflow from an HTTP error or a stream error', async () => {
   const handlers = { onToken: () => {}, onRetract: () => {}, onToolStart: () => {}, onToolEnd: () => {} }
   for (const response of [

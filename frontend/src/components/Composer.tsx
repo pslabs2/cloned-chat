@@ -1,11 +1,15 @@
 import {
   useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
   useState,
   type FormEvent,
   type KeyboardEvent,
   type ReactNode,
 } from 'react'
-import { LoaderCircle, Mic, Send, Square } from 'lucide-react'
+import { ArrowUp, LoaderCircle, Mic, Square } from 'lucide-react'
+import { shouldSubmitOnEnter } from '../lib/composer'
 import { useTranscribe } from '../lib/useTranscribe'
 import { IconButton, Textarea, Tooltip } from './ui'
 
@@ -14,12 +18,38 @@ interface Props {
   onStop: () => void
   isStreaming: boolean
   disabled?: boolean
-  /** Extra controls shown before the mic, e.g. the tools menu. */
-  actions?: ReactNode
+  tools: ReactNode
+  model: ReactNode
+  modelLabel?: string
 }
 
-export function Composer({ onSend, onStop, isStreaming, disabled = false, actions }: Props) {
+export function Composer({ onSend, onStop, isStreaming, disabled = false, tools, model, modelLabel }: Props) {
   const [value, setValue] = useState('')
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const composingRef = useRef(false)
+  const resize = useCallback(() => {
+    const textarea = textareaRef.current
+    if (!textarea) return
+    textarea.style.height = 'auto'
+    textarea.style.height = `${Math.min(textarea.scrollHeight, 200)}px`
+  }, [])
+  useLayoutEffect(resize, [resize, value])
+  useEffect(() => {
+    window.addEventListener('resize', resize)
+    const textarea = textareaRef.current
+    let width = textarea?.getBoundingClientRect().width
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width !== width) {
+        width = entry.contentRect.width
+        resize()
+      }
+    })
+    if (textarea) observer?.observe(textarea)
+    return () => {
+      window.removeEventListener('resize', resize)
+      observer?.disconnect()
+    }
+  }, [resize])
   const appendTranscript = useCallback(
     (text: string) => setValue((prev) => (prev.trim() ? `${prev.trimEnd()} ${text}` : text)),
     [],
@@ -39,7 +69,7 @@ export function Composer({ onSend, onStop, isStreaming, disabled = false, action
   }
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+    if (shouldSubmitOnEnter(e.nativeEvent, composingRef.current)) {
       e.preventDefault()
       submit()
     }
@@ -50,10 +80,13 @@ export function Composer({ onSend, onStop, isStreaming, disabled = false, action
       {mic.error && <div className="error">{mic.error}</div>}
       <form className="composer" onSubmit={submit}>
         <Textarea
+          ref={textareaRef}
           className="composer-input"
           value={value}
           onChange={(e) => setValue(e.target.value)}
           onKeyDown={onKeyDown}
+          onCompositionStart={() => { composingRef.current = true }}
+          onCompositionEnd={() => { composingRef.current = false }}
           placeholder={
             connecting
               ? 'Connecting…'
@@ -68,37 +101,42 @@ export function Composer({ onSend, onStop, isStreaming, disabled = false, action
           autoFocus
           disabled={disabled}
         />
-        {actions}
-        {mic.supported && (
-          <Tooltip content={micLabel}>
-            <IconButton
-              type="button"
-              className={`mic${recording ? ' recording' : ''}`}
-              onClick={micActive ? mic.stop : mic.start}
-              disabled={finishing || disabled}
-              label={micLabel}
-              aria-pressed={micActive}
-            >
-              {connecting || finishing
-                ? <LoaderCircle className="spinner-icon" aria-hidden size={18} />
-                : <Mic aria-hidden size={18} />}
-            </IconButton>
-          </Tooltip>
-        )}
-        {isStreaming ? (
-          <Tooltip content="Stop generating">
-            <IconButton type="button" label="Stop generating" onClick={onStop} variant="primary">
-              <Square aria-hidden size={16} fill="currentColor" />
-            </IconButton>
-          </Tooltip>
-        ) : (
-          <Tooltip content="Send message">
-            <IconButton type="submit" label="Send" disabled={!value.trim() || disabled} variant="primary">
-              <Send aria-hidden size={17} />
-            </IconButton>
-          </Tooltip>
-        )}
+        <div className="composer-toolbar">
+          <div className="composer-controls">{tools}{model}</div>
+          <div className="composer-controls">
+            {mic.supported && (
+              <Tooltip content={micLabel}>
+                <IconButton
+                  type="button"
+                  className={`mic${recording ? ' recording' : ''}`}
+                  onClick={micActive ? mic.stop : mic.start}
+                  disabled={finishing || disabled}
+                  label={micLabel}
+                  aria-pressed={micActive}
+                >
+                  {connecting || finishing
+                    ? <LoaderCircle className="spinner-icon" aria-hidden size={18} />
+                    : <Mic aria-hidden size={18} />}
+                </IconButton>
+              </Tooltip>
+            )}
+            {isStreaming ? (
+              <Tooltip content="Stop generating">
+                <IconButton type="button" label="Stop generating" onClick={onStop} variant="primary">
+                  <Square aria-hidden size={16} fill="currentColor" />
+                </IconButton>
+              </Tooltip>
+            ) : (
+              <Tooltip content="Send message">
+                <IconButton type="submit" label="Send" disabled={!value.trim() || disabled} variant="primary">
+                  <ArrowUp aria-hidden size={19} />
+                </IconButton>
+              </Tooltip>
+            )}
+          </div>
+        </div>
       </form>
+      <div className="composer-status">Model: {modelLabel ?? 'Server default'}</div>
     </>
   )
 }

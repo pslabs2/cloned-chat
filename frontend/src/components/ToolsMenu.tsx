@@ -16,28 +16,26 @@ interface Props {
 export function ToolsMenu({ servers, enabled, onToggle, onOpen }: Props) {
   const [open, setOpen] = useState(false)
 
-  if (servers.length === 0) return null
-
-  const active = servers.filter((s) => s.available && enabled.includes(s.id)).length
+  const active = servers.filter((s) => enabled.includes(s.id)).length
   const label = `Tools: ${active} of ${servers.length} MCP servers enabled`
 
   return (
-    <div className="tools-menu">
+    <div className="composer-selector tools-menu">
       <Popover
         label={label}
-        triggerClassName="tools"
+        triggerClassName="composer-selector-trigger"
         trigger={<>
           <Wrench aria-hidden size={18} />
-        <span className="tools-count" aria-hidden>
-          {active}
-        </span>
+          <span>Tools</span>
+          <span className="tools-count" aria-hidden>{active}</span>
         </>}
         open={open}
         onOpenChange={setOpen}
         onOpen={onOpen}
       >
-          <div className="tools-popover-title">MCP servers</div>
-          <p className="tools-popover-hint">Changes apply from your next message.</p>
+          <div className="selector-title">MCP servers</div>
+          <p className="selector-hint">Changes apply to your next message.</p>
+          {servers.length === 0 && <p className="selector-hint">No integrations to show.</p>}
           <ul>
             {servers.map((s) => (
               <li key={s.id} data-available={s.available}>
@@ -54,7 +52,7 @@ export function ToolsMenu({ servers, enabled, onToggle, onOpen }: Props) {
                     <span className="tools-server-status">
                       {s.available
                         ? `${s.tools.length} ${s.tools.length === 1 ? 'tool' : 'tools'}`
-                        : 'Unavailable'}
+                        : 'Tools unavailable'}
                     </span>
                   </span>
                 </label>

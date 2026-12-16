@@ -6,13 +6,14 @@ import {
   useRef,
   useState,
   type ButtonHTMLAttributes,
+  type ComponentPropsWithRef,
   type InputHTMLAttributes,
   type ReactElement,
   type ReactNode,
   type SelectHTMLAttributes,
-  type TextareaHTMLAttributes,
 } from 'react'
 import { createPortal } from 'react-dom'
+import { getPopoverPosition } from '../lib/popover-position'
 import { getTooltipPosition } from '../lib/tooltip-position'
 
 type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger'
@@ -51,7 +52,7 @@ export function Input({ className = '', ...props }: InputHTMLAttributes<HTMLInpu
 export function Textarea({
   className = '',
   ...props
-}: TextareaHTMLAttributes<HTMLTextAreaElement>) {
+}: ComponentPropsWithRef<'textarea'>) {
   return <textarea className={`ui-textarea ${className}`} {...props} />
 }
 
@@ -160,12 +161,16 @@ export function Popover({
 }: PopoverProps) {
   const rootRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
+  const contentRef = useRef<HTMLDivElement>(null)
+  const [position, setPosition] = useState<ReturnType<typeof getPopoverPosition> | null>(null)
+  const hasPosition = position !== null
   const contentId = useId()
 
   useEffect(() => {
     if (!open) return
     const closeOnOutsidePointer = (event: PointerEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) onOpenChange(false)
+      const target = event.target as Node
+      if (!rootRef.current?.contains(target) && !contentRef.current?.contains(target)) onOpenChange(false)
     }
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
@@ -179,6 +184,35 @@ export function Popover({
       document.removeEventListener('keydown', closeOnEscape)
     }
   }, [onOpenChange, open])
+
+  useLayoutEffect(() => {
+    if (!open) return
+    const updatePosition = () => {
+      const trigger = triggerRef.current
+      if (!trigger) return
+      const anchor = trigger.closest('.composer') ?? trigger
+      setPosition(getPopoverPosition(
+        trigger.getBoundingClientRect(),
+        anchor.getBoundingClientRect(),
+        { width: window.innerWidth, height: window.innerHeight },
+      ))
+    }
+    updatePosition()
+    const anchor = triggerRef.current?.closest('.composer')
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(updatePosition)
+    if (anchor) observer?.observe(anchor)
+    window.addEventListener('resize', updatePosition)
+    window.addEventListener('scroll', updatePosition, true)
+    return () => {
+      observer?.disconnect()
+      window.removeEventListener('resize', updatePosition)
+      window.removeEventListener('scroll', updatePosition, true)
+    }
+  }, [open])
+
+  useLayoutEffect(() => {
+    if (open && hasPosition) contentRef.current?.focus({ preventScroll: true })
+  }, [open, hasPosition])
 
   return (
     <div className="ui-popover-root" ref={rootRef}>
@@ -198,10 +232,40 @@ export function Popover({
       >
         {trigger}
       </button>
-      {open && (
-        <div className="ui-popover-content" id={contentId} role="dialog" aria-label={label}>
+      {open && createPortal(
+        <div
+          ref={contentRef}
+          className="ui-popover-content"
+          id={contentId}
+          role="dialog"
+          aria-label={label}
+          tabIndex={-1}
+          style={{ ...position, visibility: position ? 'visible' : 'hidden' }}
+          onKeyDown={(event) => {
+            if (event.key !== 'Tab') return
+            const content = contentRef.current
+            if (!content) return
+            const controls = Array.from(content.querySelectorAll<HTMLElement>(
+              'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])',
+            )).filter((element) => {
+              if (!(element instanceof HTMLInputElement) || element.type !== 'radio') return true
+              const checked = Array.from(content.querySelectorAll<HTMLInputElement>('input[type="radio"]:checked'))
+                .find((radio) => radio.name === element.name)
+              return checked ? element === checked : element === content.querySelector(`input[type="radio"][name="${CSS.escape(element.name)}"]`)
+            })
+            const active = document.activeElement
+            const leavingBackward = event.shiftKey && (active === content || active === controls[0])
+            const leavingForward = !event.shiftKey && (active === controls[controls.length - 1] || (active === content && controls.length === 0))
+            if (leavingBackward || leavingForward) {
+              if (leavingBackward) event.preventDefault()
+              triggerRef.current?.focus()
+              onOpenChange(false)
+            }
+          }}
+        >
           {children}
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   )
