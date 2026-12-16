@@ -84,6 +84,14 @@ def test_chat_accepts_supported_embedding_models(model: str) -> None:
     assert response.status_code == 200
 
 
+def test_chat_accepts_explicit_semantic_retrieval_disable() -> None:
+    response = client.post(
+        "/api/chat",
+        json={"messages": [{"role": "user", "content": "hi"}], "embedding_model": "none"},
+    )
+    assert response.status_code == 200
+
+
 def test_chat_rejects_unknown_embedding_model() -> None:
     response = client.post(
         "/api/chat",
@@ -119,6 +127,24 @@ def test_models_lists_configured_models_with_default_first() -> None:
         ],
         "default": "google_genai:gemini-3.5-flash-lite",
         "embedding_models": ["embeddinggemma", "qwen3-embedding:0.6b"],
+        "embedding_model_configs": [
+            {
+                "id": "embeddinggemma",
+                "name": "EmbeddingGemma",
+                "provider": "ollama",
+                "dimensions": 768,
+                "available": True,
+                "capabilities": ["text", "semantic-retrieval"],
+            },
+            {
+                "id": "qwen3-embedding:0.6b",
+                "name": "Qwen3 Embedding 0.6B",
+                "provider": "ollama",
+                "dimensions": 768,
+                "available": True,
+                "capabilities": ["text", "semantic-retrieval"],
+            },
+        ],
         "default_embedding_model": "embeddinggemma",
     }
 

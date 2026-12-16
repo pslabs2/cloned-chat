@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .config import Settings
 from .conversations import HistoryMessage
-from .embeddings import EmbeddingError, get_embeddings
+from .embeddings import EMBEDDING_MODEL_REGISTRY, EmbeddingError, get_embeddings
 
 logger = logging.getLogger(__name__)
 
@@ -23,20 +23,37 @@ async def retrieve_older(
     conversation_id: uuid.UUID,
     older: list[HistoryMessage],
     query: str,
-    model: str,
+    model: str | None,
     settings: Settings,
 ) -> list[HistoryMessage]:
-    if not older or not settings.history_retrieved_messages:
+    if model is None or not older or not settings.history_retrieved_messages:
         return []
     try:
-        if settings.embedding_dimensions != 768:
-            raise EmbeddingError("Stored embeddings require 768 dimensions")
+        metadata = EMBEDDING_MODEL_REGISTRY.get(model)
+        if metadata is None:
+            raise EmbeddingError(f"Unsupported embedding model: {model}")
+        if settings.embedding_dimensions != metadata.dimensions:
+            raise EmbeddingError(
+                f"Selected embedding model requires {metadata.dimensions} dimensions"
+            )
         ids = [m.id for m in older]
         existing_query = text(
-            "SELECT message_id FROM message_embeddings WHERE model = :model AND message_id IN :ids"
+            "SELECT message_id FROM message_embeddings "
+            "WHERE model = :model AND model_version = :model_version "
+            "AND dimensions = :dimensions AND message_id IN :ids"
         ).bindparams(bindparam("ids", expanding=True))
         existing = set(
-            (await session.execute(existing_query, {"model": model, "ids": ids})).scalars()
+            (
+                await session.execute(
+                    existing_query,
+                    {
+                        "model": model,
+                        "model_version": metadata.model_version,
+                        "dimensions": metadata.dimensions,
+                        "ids": ids,
+                    },
+                )
+            ).scalars()
         )
         missing = [m for m in older if m.id not in existing]
         embeddings = get_embeddings(model)
@@ -46,18 +63,29 @@ async def retrieve_older(
             for message, vector in zip(batch, vectors, strict=True):
                 await session.execute(
                     text(
-                        "INSERT INTO message_embeddings (message_id, model, embedding) "
-                        "VALUES (:id, :model, CAST(:embedding AS vector)) "
-                        "ON CONFLICT (message_id, model) DO NOTHING"
+                        "INSERT INTO message_embeddings "
+                        "(message_id, model, model_version, dimensions, embedding) "
+                        "VALUES ("
+                        ":id, :model, :model_version, :dimensions, CAST(:embedding AS vector)"
+                        ") "
+                        "ON CONFLICT (message_id, model, model_version, dimensions) DO NOTHING"
                     ),
-                    {"id": message.id, "model": model, "embedding": _vector(vector)},
+                    {
+                        "id": message.id,
+                        "model": model,
+                        "model_version": metadata.model_version,
+                        "dimensions": metadata.dimensions,
+                        "embedding": _vector(vector),
+                    },
                 )
             await session.commit()
         query_vector = await embeddings.aembed_query(query)
         search = text(
             "SELECT e.message_id FROM message_embeddings e "
             "JOIN messages m ON m.id = e.message_id "
-            "WHERE e.model = :model AND m.conversation_id = :conversation_id "
+            "WHERE e.model = :model AND e.model_version = :model_version "
+            "AND e.dimensions = :dimensions "
+            "AND m.conversation_id = :conversation_id "
             "AND e.message_id IN :ids "
             "ORDER BY e.embedding <=> CAST(:embedding AS vector), m.sequence "
             "LIMIT :limit"
@@ -68,6 +96,8 @@ async def retrieve_older(
                     search,
                     {
                         "model": model,
+                        "model_version": metadata.model_version,
+                        "dimensions": metadata.dimensions,
                         "conversation_id": conversation_id,
                         "ids": ids,
                         "embedding": _vector(query_vector),

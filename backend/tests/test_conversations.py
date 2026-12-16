@@ -1,3 +1,4 @@
+import asyncio
 import os
 import subprocess
 import uuid
@@ -121,6 +122,27 @@ def test_conversation_rejects_unknown_embedding_model_before_saving(api):
     assert response.status_code == 422
     assert client.get(f"/api/conversations/{cid}").json()["messages"] == []
     assert provider.seen == []
+
+
+def test_explicit_retrieval_disable_returns_no_context(monkeypatch):
+    from app import retrieval
+
+    class UnexpectedSession:
+        pass
+
+    async def run():
+        settings = get_settings()
+        settings.history_retrieved_messages = 5
+        return await retrieval.retrieve_older(
+            UnexpectedSession(),
+            uuid.uuid4(),
+            [],
+            "query",
+            None,
+            settings,
+        )
+
+    assert asyncio.run(run()) == []
 
 
 def test_conversation_reports_initial_context_overflow(api):

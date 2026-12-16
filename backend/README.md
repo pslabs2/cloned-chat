@@ -94,15 +94,23 @@ OpenAI-compatible servers (vLLM, LM Studio, llama.cpp) usually accept any non-em
 ## Embeddings
 
 `src/app/embeddings.py` provides an internal `EmbeddingService` using `OllamaEmbeddings`.
-The supported models are `embeddinggemma` (default) and `qwen3-embedding:0.6b`. The frontend
-stores the selection in localStorage and sends it with each chat request. Model choices are
-also returned by the existing `/api/models` endpoint. Unknown choices receive `422`.
+The registry supports `embeddinggemma` (friendly name `EmbeddingGemma`) and
+`qwen3-embedding:0.6b` (friendly name `Qwen3 Embedding 0.6B`) through Ollama. Configure the
+models exposed to clients with `EMBEDDING_MODELS`; the default remains independent of LLM
+selection and is set by `EMBEDDING_MODEL`. The existing frontend stores its selection in
+localStorage and sends it with each chat request. `/api/models` returns legacy
+`embedding_models` IDs plus `embedding_model_configs` metadata (provider, dimensions,
+availability, and capabilities) and `default_embedding_model`. Unknown choices receive `422`.
+Send `embedding_model: "none"` to explicitly disable semantic retrieval for a request.
+Omitting the field preserves the configured default; existing clients that omit it remain
+backward compatible.
 
 ```bash
 ollama pull embeddinggemma
 ollama pull qwen3-embedding:0.6b
 EMBEDDING_PROVIDER=ollama
 EMBEDDING_MODEL=embeddinggemma
+EMBEDDING_MODELS=embeddinggemma,qwen3-embedding:0.6b
 EMBEDDING_DIMENSIONS=768
 EMBEDDING_OLLAMA_URL=http://localhost:11434
 ```
@@ -130,7 +138,12 @@ cancellation propagates. No retries, fallback vectors, or automatic model downlo
 For long conversations, the latest user message, up to 20 preceding messages, and up to five
 relevant older messages from the same conversation are included in chronological order.
 Short conversations keep their full history. Older message embeddings are generated on demand
-and cached separately for each model, so switching models does not overwrite existing vectors.
+and cached separately for each model and dimensions, so switching models does not overwrite existing vectors.
+Migration `0003` adds `model_version` and `dimensions` to `message_embeddings` and composite
+model-specific indexes. Existing rows preserve their original `model` but receive an unknown
+version marker and are not silently compared or reused; they remain stored and are regenerated
+under a compatible model key on demand. Configure only known Ollama models; unsupported
+selections or incompatible vector dimensions fail explicitly instead of falling back.
 If retrieval fails, the recent history is used and the error is logged. Configure the limits
 with `HISTORY_RECENT_MESSAGES` and `HISTORY_RETRIEVED_MESSAGES`.
 

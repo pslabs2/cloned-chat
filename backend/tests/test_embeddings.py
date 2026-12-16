@@ -11,7 +11,14 @@ from ollama import ResponseError
 
 from app import embeddings
 from app.config import Settings
-from app.embeddings import EmbeddingError, EmbeddingService, build_embeddings, get_embeddings
+from app.embeddings import (
+    EmbeddingError,
+    EmbeddingService,
+    build_embeddings,
+    get_embedding_registry,
+    get_embeddings,
+    resolve_embedding_model,
+)
 
 
 def test_settings_read_embedding_environment_independently(monkeypatch):
@@ -42,6 +49,32 @@ def test_settings_reject_nonpositive_dimensions(dimensions):
 def test_settings_reject_empty_model_or_url(field):
     with pytest.raises(ValueError, match=field):
         Settings(**{field: ""})
+
+
+def test_configured_embedding_registry_and_default():
+    settings = Settings(
+        embedding_models=["qwen3-embedding:0.6b"],
+        embedding_model="qwen3-embedding:0.6b",
+    )
+    registry = get_embedding_registry(settings)
+    assert [model.id for model in registry] == ["qwen3-embedding:0.6b"]
+    assert registry[0].name == "Qwen3 Embedding 0.6B"
+    assert resolve_embedding_model(None, settings) == "qwen3-embedding:0.6b"
+    assert resolve_embedding_model("none", settings) is None
+
+
+def test_registry_rejects_unknown_selection_and_unconfigured_default():
+    settings = Settings(embedding_models=["embeddinggemma"])
+    with pytest.raises(ValueError, match="Unsupported embedding model"):
+        resolve_embedding_model("qwen3-embedding:0.6b", settings)
+    with pytest.raises(ValueError, match="not configured"):
+        resolve_embedding_model(
+            None,
+            Settings(
+                embedding_models=["qwen3-embedding:0.6b"],
+                embedding_model="embeddinggemma",
+            ),
+        )
 
 
 def test_unsupported_provider_is_explicit_and_lazy(caplog):
