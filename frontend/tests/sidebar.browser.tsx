@@ -92,7 +92,7 @@ async function run() {
   input(document.querySelector<HTMLInputElement>('dialog[open] form input')!, 'Renamed conversation')
   await new Promise((resolve) => setTimeout(resolve, 20))
   button('Save').click()
-  await waitFor(() => Boolean(nav().querySelector('button[title="Renamed conversation"]')))
+  await waitFor(() => Boolean(nav().querySelector('button[aria-label="Renamed conversation"]')))
   assert(calls.includes('rename:a'), 'Rename updates the visible title')
   const openActions = () => document.querySelector<HTMLButtonElement>('button[aria-label="Actions for Renamed conversation"]')!.click()
   openActions()
@@ -129,7 +129,7 @@ async function run() {
   await waitFor(() => Boolean(document.querySelector('dialog[open] [role="alert"]')))
   assert(document.querySelector('dialog[open] [role="alert"]')!.textContent === 'Deletion failed', 'Mutation errors remain visible for retry')
   button('Delete', document.querySelector('dialog[open] form')!).click()
-  await waitFor(() => !nav().querySelector('button[title="Renamed conversation"]'))
+  await waitFor(() => !nav().querySelector('button[aria-label="Renamed conversation"]'))
   assert(calls.includes('delete:a'), 'Confirmed delete removes the conversation')
   document.documentElement.dataset.tests = 'passed'
   return results
