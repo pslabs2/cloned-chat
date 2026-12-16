@@ -149,6 +149,26 @@ test('Markdown renders useful formatting while rejecting raw HTML, unsafe URLs a
   assert.doesNotMatch(markup, /<script|javascript:|<img|example\.com\/pixel/)
 })
 
+test('Markdown preserves footnote navigation and accessible attributes', async (t) => {
+  const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' })
+  t.after(() => server.close())
+  const { Markdown } = await server.ssrLoadModule('/src/components/Markdown.tsx')
+  const markup = renderToStaticMarkup(createElement(Markdown, {
+    content: 'A note[^1] and [external](https://example.com).\n\n[^1]: Footnote text.',
+  }))
+  const reference = markup.match(/<a [^>]*href="#user-content-fn-1"[^>]*>/)?.[0]
+  const backlink = markup.match(/<a [^>]*href="#user-content-fnref-1"[^>]*>/)?.[0]
+  assert.ok(reference)
+  assert.ok(backlink)
+  assert.match(reference, /id="user-content-fnref-1"/)
+  assert.match(reference, /data-footnote-ref="true"/)
+  assert.match(reference, /aria-describedby="footnote-label"/)
+  assert.match(backlink, /data-footnote-backref=""/)
+  assert.match(backlink, /aria-label="Back to reference 1"/)
+  assert.doesNotMatch(reference + backlink, /target="_blank"/)
+  assert.match(markup, /href="https:\/\/example\.com" target="_blank" rel="noopener noreferrer"/)
+})
+
 test('suggestions are welcome-only and cluster suggestion requires configured integration', async (t) => {
   const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' })
   t.after(() => server.close())

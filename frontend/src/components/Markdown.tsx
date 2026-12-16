@@ -1,6 +1,6 @@
-import { isValidElement, useState, type ReactNode } from 'react'
+import { isValidElement, memo, useState, type ReactNode } from 'react'
 import { Check, Copy } from 'lucide-react'
-import ReactMarkdown from 'react-markdown'
+import ReactMarkdown, { type Components } from 'react-markdown'
 import rehypeHighlight from 'rehype-highlight'
 import remarkGfm from 'remark-gfm'
 import { IconButton, Tooltip } from './ui'
@@ -36,18 +36,20 @@ function CodeBlock({ children }: { children?: ReactNode }) {
   </div>
 }
 
-export function Markdown({ content }: { content: string }) {
+const components: Components = {
+  pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
+  table: ({ children }) => <div className="table-scroll"><table>{children}</table></div>,
+  img: () => null,
+  a: ({ children, href, node: _node, ...props }) => <a {...props} href={href} target={href?.startsWith('#') ? undefined : '_blank'} rel="noopener noreferrer">{children}</a>,
+}
+
+export const Markdown = memo(function Markdown({ content }: { content: string }) {
   return <div className="markdown">
     <ReactMarkdown
       skipHtml
       remarkPlugins={[remarkGfm]}
       rehypePlugins={[rehypeHighlight]}
-      components={{
-        pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
-        table: ({ children }) => <div className="table-scroll"><table>{children}</table></div>,
-        img: () => null,
-        a: ({ children, href, node: _node, ...props }) => <a {...props} href={href} target={href?.startsWith('#') ? undefined : '_blank'} rel="noopener noreferrer">{children}</a>,
-      }}
+      components={components}
     >{content}</ReactMarkdown>
   </div>
-}
+})

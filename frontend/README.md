@@ -74,6 +74,10 @@ titles case-insensitively across the complete, currently unpaginated
 search message content or use semantic retrieval. Existing handled shortcuts,
 IME composition, and other open dialogs take precedence.
 
+Open `/tests/chat.browser.html?regression` with the dev server to run the streaming
+Markdown interaction regression; the page sets `document.documentElement.dataset.tests`
+to `passed` or `failed` and logs any failure to the console.
+
 Run `npm test`, `npm run lint`, and `npm run build` for automated checks.
 For desktop and mobile interaction checks, start `npm run dev`, then open
 `/tests/sidebar.browser.html` at each viewport size. The fixture exercises real
