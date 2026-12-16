@@ -65,10 +65,11 @@ export function Dropdown({
 
 interface TooltipProps {
   content: string
+  className?: string
   children: ReactElement<{ 'aria-describedby'?: string }>
 }
 
-export function Tooltip({ content, children }: TooltipProps) {
+export function Tooltip({ content, className = '', children }: TooltipProps) {
   const id = useId()
   const triggerRef = useRef<HTMLSpanElement>(null)
   const tooltipRef = useRef<HTMLSpanElement>(null)
@@ -112,7 +113,7 @@ export function Tooltip({ content, children }: TooltipProps) {
 
   return (
     <span
-      className="ui-tooltip"
+      className={`ui-tooltip ${className}`}
       ref={triggerRef}
       onPointerEnter={() => {
         if (!hovered && !focused) setDismissed(false)

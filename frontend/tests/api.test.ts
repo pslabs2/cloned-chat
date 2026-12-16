@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
-import { fetchApiVersion, streamChat } from '../src/lib/api.ts'
+import { fetchApiVersion, fetchModels, streamChat } from '../src/lib/api.ts'
 
 const originalFetch = globalThis.fetch
 afterEach(() => { globalThis.fetch = originalFetch })
@@ -26,6 +26,29 @@ test('fetches backend version and commit for About', async () => {
 test('reports an unavailable backend version instead of displaying stale build information', async () => {
   globalThis.fetch = async () => new Response(null, { status: 503 })
   await assert.rejects(fetchApiVersion(), /503/)
+})
+
+test('fetches embedding model metadata dynamically from the backend', async () => {
+  const response = {
+    models: [],
+    default: 'echo',
+    embedding_models: ['custom:embed-v2'],
+    embedding_model_configs: [{
+      id: 'custom:embed-v2',
+      name: 'Custom Embed v2',
+      provider: 'ollama',
+      description: 'Custom model description',
+      dimensions: 768,
+      available: null,
+      capabilities: ['conversation-retrieval'],
+    }],
+    default_embedding_model: 'custom:embed-v2',
+  }
+  globalThis.fetch = async (url) => {
+    assert.equal(url, '/api/models')
+    return Response.json(response)
+  }
+  assert.deepEqual(await fetchModels(), response)
 })
 
 test('reads multiple chunks until the done event', async () => {

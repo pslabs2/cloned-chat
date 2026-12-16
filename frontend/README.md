@@ -36,7 +36,11 @@ controls retain keyboard semantics and focus states; reduced-motion preferences
 disable decorative animation and smooth scrolling.
 
 The composer follows the welcome message on an empty conversation and docks
-below messages once a chat starts. Its model and MCP selectors affect the next
-message; changes made while a response is streaming do not alter that request.
-Enter sends, Shift+Enter inserts a newline, and speech transcription appends to
-the current draft.
+below messages once a chat starts. Its Tools, Model, and Embedding model
+selectors affect the next message; changes made while a response is streaming
+do not alter that request. Embedding choices and their metadata come from
+`GET /api/models`, with user preferences stored in `localStorage`. The selector
+shows backend-reported availability and retrieval capability; it never infers
+that retrieval is active. The Disabled option is shown when the backend exposes
+embedding metadata and sends `embedding_model: "none"`. Enter sends, Shift+Enter
+inserts a newline, and speech transcription appends to the current draft.

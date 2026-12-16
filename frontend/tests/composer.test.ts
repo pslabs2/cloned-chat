@@ -12,7 +12,7 @@ test('Enter submits but Shift+Enter and IME composition do not', () => {
   assert.equal(shouldSubmitOnEnter({ ...enter, key: 'a' }, false), false)
 })
 
-test('captures the selected integrations independently for a request', () => {
+test('snapshots the language model, embedding model and enabled integrations per request', () => {
   const enabled = ['kubernetes', 'context7']
   const snapshot = snapshotChatOptions('ollama:example', enabled, 'embedding-a')
   enabled.splice(0, 1)

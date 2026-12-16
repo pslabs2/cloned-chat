@@ -85,11 +85,22 @@ export interface ModelInfo {
   name: string
 }
 
+export interface EmbeddingModelInfo {
+  id: string
+  name: string
+  provider: string
+  dimensions?: number
+  available?: boolean | null
+  capabilities?: string[]
+  description?: string
+}
+
 export interface ModelList {
   models: ModelInfo[]
   default: string
   embedding_models: string[]
   default_embedding_model: string
+  embedding_model_configs?: EmbeddingModelInfo[]
 }
 
 export interface McpServerInfo {

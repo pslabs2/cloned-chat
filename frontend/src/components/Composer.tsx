@@ -20,10 +20,22 @@ interface Props {
   disabled?: boolean
   tools: ReactNode
   model: ReactNode
+  embeddingModel: ReactNode
   modelLabel?: string
+  embeddingModelLabel?: string
 }
 
-export function Composer({ onSend, onStop, isStreaming, disabled = false, tools, model, modelLabel }: Props) {
+export function Composer({
+  onSend,
+  onStop,
+  isStreaming,
+  disabled = false,
+  tools,
+  model,
+  embeddingModel,
+  modelLabel,
+  embeddingModelLabel,
+}: Props) {
   const [value, setValue] = useState('')
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const composingRef = useRef(false)
@@ -102,7 +114,7 @@ export function Composer({ onSend, onStop, isStreaming, disabled = false, tools,
           disabled={disabled}
         />
         <div className="composer-toolbar">
-          <div className="composer-controls">{tools}{model}</div>
+          <div className="composer-controls">{tools}{model}{embeddingModel}</div>
           <div className="composer-controls">
             {mic.supported && (
               <Tooltip content={micLabel}>
@@ -136,7 +148,10 @@ export function Composer({ onSend, onStop, isStreaming, disabled = false, tools,
           </div>
         </div>
       </form>
-      <div className="composer-status">Model: {modelLabel ?? 'Server default'}</div>
+      <div className="composer-status">
+        <span>Language model: {modelLabel ?? 'Server default'}</span>
+        <span>Embedding model: {embeddingModelLabel ?? 'Loading…'}</span>
+      </div>
     </>
   )
 }
