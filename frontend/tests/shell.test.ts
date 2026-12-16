@@ -43,12 +43,15 @@ test('composer selectors render current integration count and model trigger', as
     onOpen: () => {},
   }))
   assert.match(tools, /Tools: 1 of 2 MCP servers enabled/)
+  assert.match(tools, /aria-label="Tools: 1 of 2 MCP servers enabled"/)
+  assert.doesNotMatch(tools, /title="Tools: 1 of 2 MCP servers enabled"/)
   const models = renderToStaticMarkup(createElement(ModelPicker, {
     models: [{ id: 'ollama:example', provider: 'ollama', name: 'Example' }],
     selected: 'ollama:example',
     onSelect: () => {},
   }))
   assert.match(models, /aria-label="Choose model"/)
+  assert.doesNotMatch(models, /class="ui-tooltip|title="Choose model"/)
 })
 
 test('embedding selector uses its accessible exact label and Layers icon', async (t) => {
@@ -74,7 +77,7 @@ test('embedding selector uses its accessible exact label and Layers icon', async
   assert.match(picker, /aria-label="Embedding model"/)
   assert.match(picker, /lucide-layers/)
   assert.match(picker, />Embedding model</)
-  assert.match(picker, /class="ui-tooltip composer-selector-tooltip"/)
+  assert.doesNotMatch(picker, /class="ui-tooltip|title="Embedding model"/)
 })
 
 test('composer places embedding selection after model and reports both selections', async (t) => {
@@ -118,7 +121,8 @@ test('sidebar renders branded navigation, pinned history, active titles and cont
   assert.match(markup, /aria-label="Pinned"/)
   assert.match(markup, /aria-label="Older"/)
   assert.match(markup, /aria-current="page"/)
-  assert.match(markup, /title="A very long conversation title"/)
+  assert.match(markup, /aria-label="A very long conversation title"/)
+  assert.doesNotMatch(markup, /title="A very long conversation title"|class="ui-tooltip/)
   assert.match(markup, /aria-label="Actions for A very long conversation title"/)
   assert.ok(markup.indexOf('Settings') > markup.indexOf('aria-label="Conversations"'))
   for (const [overrides, expected] of [

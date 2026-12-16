@@ -146,6 +146,7 @@ interface PopoverProps {
   label: string
   trigger: ReactNode
   triggerClassName?: string
+  showTriggerTooltip?: boolean
   open: boolean
   onOpenChange: (open: boolean) => void
   onOpen?: () => void
@@ -156,6 +157,7 @@ export function Popover({
   label,
   trigger,
   triggerClassName = '',
+  showTriggerTooltip = true,
   open,
   onOpenChange,
   onOpen,
@@ -236,7 +238,7 @@ export function Popover({
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={contentId}
-        title={label}
+        title={showTriggerTooltip ? label : undefined}
       >
         {trigger}
       </button>

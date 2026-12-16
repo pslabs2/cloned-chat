@@ -23,6 +23,7 @@ export function ToolsMenu({ servers, enabled, onToggle, onOpen }: Props) {
     <div className="composer-selector tools-menu">
       <Popover
         label={label}
+        showTriggerTooltip={false}
         triggerClassName="composer-selector-trigger"
         trigger={<>
           <Wrench aria-hidden size={18} />

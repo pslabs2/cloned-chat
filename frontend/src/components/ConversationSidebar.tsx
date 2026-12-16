@@ -3,7 +3,7 @@ import { MoreHorizontal, Pencil, Pin, PinOff, Plus, Search, Trash2, X } from 'lu
 import type { Conversation } from '../lib/api'
 import { groupConversations, isConversationSearchShortcut } from '../lib/conversations'
 import { Brand } from './Brand'
-import { Button, Dialog, IconButton, Input, Popover, Tooltip } from './ui'
+import { Button, Dialog, IconButton, Input, Popover } from './ui'
 
 interface Props {
   conversations: Conversation[]
@@ -32,18 +32,16 @@ function ConversationItem({ conversation, active, locked, onSelect, onAction }: 
   const [menuOpen, setMenuOpen] = useState(false)
   return (
     <div className="conversation" data-active={active} data-conversation-id={conversation.id}>
-      <Tooltip content={conversation.title}>
-        <Button
-          className="conversation-title"
-          variant="ghost"
-          aria-current={active ? 'page' : undefined}
-          disabled={locked}
-          title={conversation.title}
-          onClick={onSelect}
-        >
-          {conversation.title}
-        </Button>
-      </Tooltip>
+      <Button
+        className="conversation-title"
+        variant="ghost"
+        aria-label={conversation.title}
+        aria-current={active ? 'page' : undefined}
+        disabled={locked}
+        onClick={onSelect}
+      >
+        {conversation.title}
+      </Button>
       <Popover
         label={`Actions for ${conversation.title}`}
         trigger={<MoreHorizontal size={17} aria-hidden />}
@@ -168,7 +166,7 @@ export function ConversationSidebar({
         {groups.map(({ label, items }) => <section className="conversation-group" key={label} aria-label={label}>
           <h3>{label === 'Pinned' && <Pin size={12} aria-hidden />}{label}</h3>
           {items.map((conversation) => search
-            ? <Button key={conversation.id} className="search-result" variant="ghost" title={conversation.title}
+            ? <Button key={conversation.id} className="search-result" variant="ghost" aria-label={conversation.title}
                 aria-current={activeId === conversation.id ? 'page' : undefined}
                 onClick={() => select(conversation.id)} disabled={locked}>{conversation.title}</Button>
             : <ConversationItem key={conversation.id} conversation={conversation} active={activeId === conversation.id}
