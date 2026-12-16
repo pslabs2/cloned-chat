@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  createConversation, deleteConversation, getConversation, listConversations, renameConversation,
+  createConversation, deleteConversation, getConversation, listConversations, pinConversation, renameConversation,
   streamChat, type Conversation, type Message, type ToolCall,
 } from './api'
 import { snapshotChatOptions } from './composer'
@@ -12,14 +12,25 @@ export function useChat(model?: string, mcpServers?: string[], embeddingModel?: 
   const [isStreaming, setIsStreaming] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [historyLoading, setHistoryLoading] = useState(true)
+  const [historyError, setHistoryError] = useState<string | null>(null)
   const abortRef = useRef<AbortController | null>(null)
 
-  const refresh = useCallback(async () => setConversations(await listConversations()), [])
+  const refresh = useCallback(async () => {
+    setHistoryLoading(true)
+    try {
+      setConversations(await listConversations())
+      setHistoryError(null)
+    } catch (err) {
+      setHistoryError((err as Error).message)
+    } finally { setHistoryLoading(false) }
+  }, [])
   useEffect(() => {
     let active = true
     listConversations()
       .then((items) => { if (active) setConversations(items) })
-      .catch((err: Error) => { if (active) setError(err.message) })
+      .catch((err: Error) => { if (active) setHistoryError(err.message) })
+      .finally(() => { if (active) setHistoryLoading(false) })
     return () => { active = false }
   }, [])
 
@@ -103,21 +114,26 @@ export function useChat(model?: string, mcpServers?: string[], embeddingModel?: 
     setError(null)
   }, [])
   const rename = useCallback(async (id: string, title: string) => {
-    try { await renameConversation(id, title); await refresh() }
-    catch (err) { setError((err as Error).message) }
-  }, [refresh])
+    const updated = await renameConversation(id, title)
+    setConversations((items) => items.map((item) => item.id === id ? updated : item))
+  }, [])
+  const pin = useCallback(async (id: string, pinned: boolean) => {
+    const updated = await pinConversation(id, pinned)
+    setConversations((items) => items.map((item) => item.id === id ? updated : item))
+  }, [])
   const remove = useCallback(async (id: string) => {
     setBusy(true)
     try {
       await deleteConversation(id)
       if (id === conversationId) reset()
-      await refresh()
-    } catch (err) { setError((err as Error).message) }
+      setConversations((items) => items.filter((item) => item.id !== id))
+    }
     finally { setBusy(false) }
-  }, [conversationId, refresh, reset])
+  }, [conversationId, reset])
 
   return {
-    conversations, conversationId, messages, isStreaming, busy, error, open, rename, remove,
+    conversations, conversationId, messages, isStreaming, busy, error, open, rename, remove, pin,
+    historyLoading, historyError, refresh,
     send: (text: string) => generate(text), retry: () => generate(),
     stop: () => abortRef.current?.abort(), reset,
   }

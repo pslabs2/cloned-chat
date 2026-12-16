@@ -44,3 +44,24 @@ shows backend-reported availability and retrieval capability; it never infers
 that retrieval is active. The Disabled option is shown when the backend exposes
 embedding metadata and sends `embedding_model: "none"`. Enter sends, Shift+Enter
 inserts a newline, and speech transcription appends to the current draft.
+
+## Conversation sidebar
+
+Conversation history is shared by all clients. Pinned conversations appear first;
+the remaining history is sorted by last update and grouped into local-calendar
+Today, Yesterday, Previous 7 days, Previous 30 days, and Older sections.
+Pinning does not change a conversation's update timestamp. Row action popovers
+provide pin/unpin, rename, and confirmed deletion; Settings stays below history.
+On screens up to 600px wide, history opens in a modal drawer.
+
+Search conversations with the sidebar button or Ctrl+K / Cmd+K. Search filters
+titles case-insensitively across the complete, currently unpaginated
+`GET /api/conversations` response, including pinned and older records; it does not
+search message content or use semantic retrieval. Existing handled shortcuts,
+IME composition, and other open dialogs take precedence.
+
+Run `npm test`, `npm run lint`, and `npm run build` for automated checks.
+For desktop and mobile interaction checks, start `npm run dev`, then open
+`/tests/sidebar.browser.html` at each viewport size. The fixture exercises real
+sidebar components with in-memory callbacks and reports success in the console
+and `document.documentElement.dataset.tests`; it makes no backend requests.
