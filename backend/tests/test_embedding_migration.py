@@ -28,6 +28,7 @@ def test_upgrade_preserves_vectors_and_supports_old_and_new_writers(monkeypatch)
     conversation_id = uuid.uuid4()
     message_id = uuid.uuid4()
     second_message_id = uuid.uuid4()
+    versioned_message_id = uuid.uuid4()
     vector = "[" + ",".join(["0.125"] * 768) + "]"
 
     async def execute_seed_and_assertions() -> None:
@@ -38,7 +39,7 @@ def test_upgrade_preserves_vectors_and_supports_old_and_new_writers(monkeypatch)
                     text("INSERT INTO conversations (id, title) VALUES (:id, 'migration test')"),
                     {"id": conversation_id},
                 )
-                for message_id_value in (message_id, second_message_id):
+                for message_id_value in (message_id, second_message_id, versioned_message_id):
                     await connection.execute(
                         text(
                             "INSERT INTO messages "
@@ -116,10 +117,77 @@ def test_upgrade_preserves_vectors_and_supports_old_and_new_writers(monkeypatch)
                         {"id": message_id},
                     )
                     assert count == 2
+
+                    await connection.execute(
+                        text(
+                            "INSERT INTO message_embeddings "
+                            "(message_id, model, model_version, dimensions, embedding) "
+                            "VALUES (:id, 'embeddinggemma@embeddinggemma-v1@768', "
+                            "'embeddinggemma-v1', 768, CAST(:vector AS vector))"
+                        ),
+                        {"id": versioned_message_id, "vector": vector},
+                    )
             finally:
                 await engine.dispose()
 
         asyncio.run(verify_and_write())
+        _alembic("downgrade", "0002")
+        _alembic("upgrade", "head")
+
+        async def verify_and_repair_round_trip() -> None:
+            engine = create_async_engine(database_url)
+            repaired_vector = "[" + ",".join(["0.5"] * 768) + "]"
+            try:
+                async with engine.begin() as connection:
+                    stale = (
+                        await connection.execute(
+                            text(
+                                "SELECT model, model_version, dimensions FROM message_embeddings "
+                                "WHERE message_id = :id"
+                            ),
+                            {"id": versioned_message_id},
+                        )
+                    ).one()
+                    assert stale.model == "embeddinggemma@embeddinggemma-v1@768"
+                    assert (stale.model_version, stale.dimensions) == ("", 768)
+
+                    # This is the retrieval upsert: after migration downgraded and
+                    # recreated the metadata, the regenerated vector repairs the row.
+                    await connection.execute(
+                        text(
+                            "INSERT INTO message_embeddings "
+                            "(message_id, model, model_version, dimensions, embedding) "
+                            "VALUES (:id, :model, :model_version, :dimensions, "
+                            "CAST(:vector AS vector)) "
+                            "ON CONFLICT (message_id, model) DO UPDATE SET "
+                            "model_version = EXCLUDED.model_version, "
+                            "dimensions = EXCLUDED.dimensions, "
+                            "embedding = EXCLUDED.embedding"
+                        ),
+                        {
+                            "id": versioned_message_id,
+                            "model": "embeddinggemma@embeddinggemma-v1@768",
+                            "model_version": "embeddinggemma-v1",
+                            "dimensions": 768,
+                            "vector": repaired_vector,
+                        },
+                    )
+                    repaired = (
+                        await connection.execute(
+                            text(
+                                "SELECT model_version, dimensions, embedding::text "
+                                "FROM message_embeddings WHERE message_id = :id"
+                            ),
+                            {"id": versioned_message_id},
+                        )
+                    ).one()
+                    assert repaired.model_version == "embeddinggemma-v1"
+                    assert repaired.dimensions == 768
+                    assert repaired.embedding == repaired_vector
+            finally:
+                await engine.dispose()
+
+        asyncio.run(verify_and_repair_round_trip())
     finally:
         _alembic("upgrade", "head")
 

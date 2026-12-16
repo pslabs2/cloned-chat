@@ -70,7 +70,10 @@ async def retrieve_older(
                         "VALUES ("
                         ":id, :model, :model_version, :dimensions, CAST(:embedding AS vector)"
                         ") "
-                        "ON CONFLICT (message_id, model) DO NOTHING"
+                        "ON CONFLICT (message_id, model) DO UPDATE SET "
+                        "model_version = EXCLUDED.model_version, "
+                        "dimensions = EXCLUDED.dimensions, "
+                        "embedding = EXCLUDED.embedding"
                     ),
                     {
                         "id": message.id,

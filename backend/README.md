@@ -149,8 +149,10 @@ key. This is compatible with rolling updates: old pods can still insert without 
 columns, and new releases use versioned storage model keys. Existing vectors remain stored with
 an unknown version marker and are not silently reused or assigned a verified identity. Retrieval
 uses exact distance ordering over filtered conversation/model rows, not a shared approximate
-index. Configure only known Ollama models; unsupported selections or incompatible vector
-dimensions fail explicitly instead of falling back.
+index. If a downgrade/re-upgrade resets the metadata for versioned rows, the next cache
+regeneration updates the row's version, dimensions, and vector atomically. Configure only known
+Ollama models; unsupported selections or incompatible vector dimensions fail explicitly instead
+of falling back.
 If retrieval fails, the recent history is used and the error is logged. Configure the limits
 with `HISTORY_RECENT_MESSAGES` and `HISTORY_RETRIEVED_MESSAGES`.
 
