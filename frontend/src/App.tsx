@@ -2,19 +2,32 @@ import { useState } from 'react'
 import { Menu, Pencil, Plus, Settings, Trash2 } from 'lucide-react'
 import { Brand } from './components/Brand'
 import { Composer } from './components/Composer'
+import { EmbeddingModelPicker } from './components/EmbeddingModelPicker'
 import { MessageList } from './components/MessageList'
 import { ModelPicker } from './components/ModelPicker'
 import { ToolsMenu } from './components/ToolsMenu'
 import { Button, Dropdown, IconButton, Tooltip } from './components/ui'
 import { VersionInfo } from './components/VersionInfo'
 import { useChat } from './lib/useChat'
+import { getEmbeddingStatus } from './lib/embedding-models'
 import { useMcpServers } from './lib/useMcpServers'
 import { useModels } from './lib/useModels'
 import { getThemePreference } from './lib/theme'
 import { useTheme } from './lib/useTheme'
 
 export default function App() {
-  const { models, selected, select, embeddingModels, embeddingModel, selectEmbedding } = useModels()
+  const {
+    models,
+    selected,
+    select,
+    embeddingModels,
+    embeddingModel,
+    selectEmbedding,
+    embeddingLoading,
+    modelsError,
+    unavailableEmbeddingModel,
+    supportsDisabledEmbedding,
+  } = useModels()
   const mcp = useMcpServers()
   const chat = useChat(selected, mcp.enabled, embeddingModel)
   const [sidebar, setSidebar] = useState(true)
@@ -68,12 +81,6 @@ export default function App() {
                 <option value="system">System</option>
               </Dropdown>
             </label>
-            {embeddingModels.length > 0 && <label>
-              Embedding model
-              <Dropdown value={embeddingModel} onChange={(e) => selectEmbedding(e.target.value)} disabled={locked}>
-                {embeddingModels.map((id) => <option key={id} value={id}>{id}</option>)}
-              </Dropdown>
-            </label>}
             <details className="settings-about">
               <summary>About</summary>
               <VersionInfo />
@@ -100,10 +107,26 @@ export default function App() {
             {chat.error && <div className="error">{chat.error}</div>}
             <Composer onSend={chat.send} onStop={chat.stop} isStreaming={chat.isStreaming}
               disabled={locked && !chat.isStreaming}
-              modelLabel={models.find((model) => model.id === selected)?.name}
+              modelLabel={models.find((model) => model.id === selected)?.name ?? (modelsError ? 'Unavailable' : undefined)}
+              embeddingModelLabel={getEmbeddingStatus(
+                embeddingModels,
+                embeddingModel,
+                embeddingLoading,
+                modelsError,
+              )}
               tools={<ToolsMenu servers={mcp.servers} enabled={mcp.enabled ?? []}
                 onToggle={mcp.toggle} onOpen={mcp.refresh} />}
-              model={<ModelPicker models={models} selected={selected} onSelect={select} />} />
+              model={<ModelPicker models={models} selected={selected} onSelect={select}
+                loading={models.length === 0 && !modelsError} error={modelsError} />}
+              embeddingModel={<EmbeddingModelPicker
+                models={embeddingModels}
+                selected={embeddingModel}
+                onSelect={selectEmbedding}
+                loading={embeddingLoading}
+                error={modelsError}
+                unavailableModel={unavailableEmbeddingModel}
+                supportsDisabled={supportsDisabledEmbedding}
+              />} />
           </footer>
         </main>
       </div>

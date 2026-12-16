@@ -50,3 +50,49 @@ test('composer selectors render current integration count and model trigger', as
   }))
   assert.match(models, /aria-label="Choose model"/)
 })
+
+test('embedding selector uses its accessible exact label and Layers icon', async (t) => {
+  const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' })
+  t.after(() => server.close())
+  const { EmbeddingModelPicker } = await server.ssrLoadModule('/src/components/EmbeddingModelPicker.tsx')
+  const picker = renderToStaticMarkup(createElement(EmbeddingModelPicker, {
+    models: [{
+      id: 'custom:embed',
+      name: 'Friendly embedding',
+      provider: 'ollama',
+      description: 'Find relevant history',
+      available: null,
+      capabilities: ['conversation-retrieval'],
+    }],
+    selected: 'custom:embed',
+    onSelect: () => {},
+    loading: false,
+    error: null,
+    unavailableModel: null,
+    supportsDisabled: true,
+  }))
+  assert.match(picker, /aria-label="Embedding model"/)
+  assert.match(picker, /lucide-layers/)
+  assert.match(picker, />Embedding model</)
+  assert.match(picker, /class="ui-tooltip composer-selector-tooltip"/)
+})
+
+test('composer places embedding selection after model and reports both selections', async (t) => {
+  const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' })
+  t.after(() => server.close())
+  const { Composer } = await server.ssrLoadModule('/src/components/Composer.tsx')
+  const markup = renderToStaticMarkup(createElement(Composer, {
+    onSend: () => {},
+    onStop: () => {},
+    isStreaming: false,
+    tools: createElement('span', null, 'Tools'),
+    model: createElement('span', null, 'Model'),
+    embeddingModel: createElement('span', null, 'Embedding model'),
+    modelLabel: 'Response model',
+    embeddingModelLabel: 'Friendly embedding · ollama',
+  }))
+  assert.ok(markup.indexOf('Tools') < markup.indexOf('Model'))
+  assert.ok(markup.indexOf('Model') < markup.indexOf('Embedding model'))
+  assert.match(markup, /Language model:.*Response model/)
+  assert.match(markup, /Embedding model:.*Friendly embedding · ollama/)
+})
