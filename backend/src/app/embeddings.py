@@ -67,11 +67,14 @@ def resolve_embedding_model(selection: str | None, settings: Settings) -> str | 
     registry = get_embedding_registry(settings)
     configured = {model.id for model in registry}
     if selection is None:
-        if settings.embedding_model not in configured:
+        default_model = settings.embedding_model
+        if default_model == "embeddinggemma:latest":
+            default_model = "embeddinggemma"
+        if default_model not in configured:
             raise ValueError(
                 f"Default embedding model {settings.embedding_model!r} is not configured"
             )
-        return settings.embedding_model
+        return default_model
     if selection not in configured:
         raise ValueError(f"Unsupported embedding model: {selection}")
     return selection
