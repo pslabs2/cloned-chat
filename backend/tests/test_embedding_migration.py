@@ -59,7 +59,10 @@ def test_pin_migration_preserves_existing_history_and_legacy_writers(monkeypatch
             "SELECT title, is_pinned FROM conversations WHERE id = :id", id=conversation_id
         ) == [("Existing history", False)]
         execute("UPDATE conversations SET is_pinned = true WHERE id = :id", id=conversation_id)
-        execute("INSERT INTO conversations (id) VALUES (:id)", id=legacy_id)
+        execute(
+            "INSERT INTO conversations (id, title) VALUES (:id, 'Legacy writer')",
+            id=legacy_id,
+        )
         assert execute("SELECT is_pinned FROM conversations WHERE id = :id", id=legacy_id) == [
             (False,)
         ]
