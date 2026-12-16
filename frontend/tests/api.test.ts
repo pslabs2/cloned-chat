@@ -1,9 +1,38 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
-import { fetchApiVersion, fetchModels, streamChat } from '../src/lib/api.ts'
+import {
+  deleteConversation, fetchApiVersion, fetchModels, listConversations,
+  pinConversation, renameConversation, streamChat,
+} from '../src/lib/api.ts'
 
 const originalFetch = globalThis.fetch
 afterEach(() => { globalThis.fetch = originalFetch })
+
+test('conversation list, rename, pin, unpin and delete preserve the existing endpoint contracts', async () => {
+  const calls: { url: string; method: string; body: unknown }[] = []
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), method: init?.method ?? 'GET', body: init?.body ? JSON.parse(String(init.body)) : null })
+    return init?.method === 'DELETE' ? new Response(null, { status: 204 }) : Response.json([])
+  }
+  await listConversations()
+  await renameConversation('c1', 'A new title')
+  await pinConversation('c1', true)
+  await pinConversation('c1', false)
+  await deleteConversation('c1')
+  assert.deepEqual(calls, [
+    { url: '/api/conversations', method: 'GET', body: null },
+    { url: '/api/conversations/c1', method: 'PATCH', body: { title: 'A new title' } },
+    { url: '/api/conversations/c1', method: 'PATCH', body: { is_pinned: true } },
+    { url: '/api/conversations/c1', method: 'PATCH', body: { is_pinned: false } },
+    { url: '/api/conversations/c1', method: 'DELETE', body: null },
+  ])
+})
+
+test('conversation mutation failures surface the server message', async () => {
+  globalThis.fetch = async () => Response.json({ detail: 'Conversation has a response in progress' }, { status: 409 })
+  await assert.rejects(deleteConversation('c1'), /response in progress/)
+  await assert.rejects(pinConversation('c1', true), /response in progress/)
+})
 
 function mockStream(chunks: string[]) {
   const encoder = new TextEncoder()

@@ -7,7 +7,6 @@ import {
   useState,
   type ButtonHTMLAttributes,
   type ComponentPropsWithRef,
-  type InputHTMLAttributes,
   type ReactElement,
   type ReactNode,
   type SelectHTMLAttributes,
@@ -45,7 +44,7 @@ export function IconButton({ className = '', label, ...props }: IconButtonProps)
   )
 }
 
-export function Input({ className = '', ...props }: InputHTMLAttributes<HTMLInputElement>) {
+export function Input({ className = '', ...props }: ComponentPropsWithRef<'input'>) {
   return <input className={`ui-input ${className}`} {...props} />
 }
 
@@ -77,6 +76,7 @@ export function Tooltip({ content, className = '', children }: TooltipProps) {
   const [focused, setFocused] = useState(false)
   const [dismissed, setDismissed] = useState(false)
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null)
+  const [portalTarget, setPortalTarget] = useState<Element | null>(null)
   const open = (hovered || focused) && !dismissed
   const describedBy = [children.props['aria-describedby'], open ? id : undefined].filter(Boolean).join(' ') || undefined
 
@@ -94,6 +94,7 @@ export function Tooltip({ content, className = '', children }: TooltipProps) {
 
   useLayoutEffect(() => {
     if (!open) return
+    setPortalTarget(triggerRef.current?.closest('dialog') ?? document.body)
     const updatePosition = () => {
       if (!triggerRef.current || !tooltipRef.current) return
       setPosition(getTooltipPosition(
@@ -135,7 +136,7 @@ export function Tooltip({ content, className = '', children }: TooltipProps) {
         >
           <span className="ui-tooltip-content" id={id} role="tooltip">{content}</span>
         </span>,
-        document.body,
+        portalTarget ?? document.body,
       )}
     </span>
   )
@@ -164,6 +165,7 @@ export function Popover({
   const triggerRef = useRef<HTMLButtonElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   const [position, setPosition] = useState<ReturnType<typeof getPopoverPosition> | null>(null)
+  const [portalTarget, setPortalTarget] = useState<Element | null>(null)
   const hasPosition = position !== null
   const contentId = useId()
 
@@ -174,7 +176,11 @@ export function Popover({
       if (!rootRef.current?.contains(target) && !contentRef.current?.contains(target)) onOpenChange(false)
     }
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
+      if (event.key !== 'Escape'
+        || !(event.target instanceof Node)
+        || (!rootRef.current?.contains(event.target) && !contentRef.current?.contains(event.target))) return
+      event.preventDefault()
+      event.stopPropagation()
       onOpenChange(false)
       triggerRef.current?.focus()
     }
@@ -188,10 +194,11 @@ export function Popover({
 
   useLayoutEffect(() => {
     if (!open) return
+    setPortalTarget(triggerRef.current?.closest('dialog') ?? document.body)
     const updatePosition = () => {
       const trigger = triggerRef.current
       if (!trigger) return
-      const anchor = trigger.closest('.composer') ?? trigger
+      const anchor = trigger.closest('.composer, .conversation') ?? trigger
       setPosition(getPopoverPosition(
         trigger.getBoundingClientRect(),
         anchor.getBoundingClientRect(),
@@ -213,7 +220,7 @@ export function Popover({
 
   useLayoutEffect(() => {
     if (open && hasPosition) contentRef.current?.focus({ preventScroll: true })
-  }, [open, hasPosition])
+  }, [open, hasPosition, portalTarget])
 
   return (
     <div className="ui-popover-root" ref={rootRef}>
@@ -266,7 +273,7 @@ export function Popover({
         >
           {children}
         </div>,
-        document.body,
+        portalTarget ?? document.body,
       )}
     </div>
   )
@@ -277,9 +284,10 @@ interface DialogProps {
   onOpenChange: (open: boolean) => void
   title: string
   children: ReactNode
+  className?: string
 }
 
-export function Dialog({ open, onOpenChange, title, children }: DialogProps) {
+export function Dialog({ open, onOpenChange, title, children, className = '' }: DialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null)
   const titleId = useId()
 
@@ -292,9 +300,13 @@ export function Dialog({ open, onOpenChange, title, children }: DialogProps) {
 
   return (
     <dialog
-      className="ui-dialog"
+      className={`ui-dialog ${className}`}
       ref={dialogRef}
       aria-labelledby={titleId}
+      onCancel={(event) => {
+        event.preventDefault()
+        onOpenChange(false)
+      }}
       onClose={() => {
         if (open) onOpenChange(false)
       }}

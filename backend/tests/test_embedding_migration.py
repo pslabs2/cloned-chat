@@ -22,6 +22,66 @@ def _alembic(*args: str) -> None:
     )
 
 
+def test_pin_migration_preserves_existing_history_and_legacy_writers(monkeypatch):
+    database_url = os.environ["TEST_DATABASE_URL"]
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    conversation_id = uuid.uuid4()
+    legacy_id = uuid.uuid4()
+    message_id = uuid.uuid4()
+
+    def execute(statement, **parameters):
+        async def run():
+            engine = create_async_engine(database_url)
+            try:
+                async with engine.begin() as connection:
+                    result = await connection.execute(text(statement), parameters)
+                    return result.all() if result.returns_rows else []
+            finally:
+                await engine.dispose()
+
+        return asyncio.run(run())
+
+    try:
+        _alembic("upgrade", "head")
+        _alembic("downgrade", "0003")
+        execute(
+            "INSERT INTO conversations (id, title) VALUES (:id, 'Existing history')",
+            id=conversation_id,
+        )
+        execute(
+            "INSERT INTO messages (id, conversation_id, role, content, status) "
+            "VALUES (:id, :conversation, 'user', 'preserve this message', 'completed')",
+            id=message_id,
+            conversation=conversation_id,
+        )
+        _alembic("upgrade", "head")
+        assert execute(
+            "SELECT title, is_pinned FROM conversations WHERE id = :id", id=conversation_id
+        ) == [("Existing history", False)]
+        execute("UPDATE conversations SET is_pinned = true WHERE id = :id", id=conversation_id)
+        execute(
+            "INSERT INTO conversations (id, title) VALUES (:id, 'Legacy writer')",
+            id=legacy_id,
+        )
+        assert execute("SELECT is_pinned FROM conversations WHERE id = :id", id=legacy_id) == [
+            (False,)
+        ]
+        _alembic("downgrade", "0003")
+        assert execute("SELECT content FROM messages WHERE id = :id", id=message_id) == [
+            ("preserve this message",)
+        ]
+        assert execute("SELECT title FROM conversations WHERE id = :id", id=conversation_id) == [
+            ("Existing history",)
+        ]
+    finally:
+        _alembic("upgrade", "head")
+        execute(
+            "DELETE FROM conversations WHERE id IN (:id, :legacy)",
+            id=conversation_id,
+            legacy=legacy_id,
+        )
+
+
 def test_upgrade_preserves_vectors_and_supports_old_and_new_writers(monkeypatch):
     database_url = os.environ["TEST_DATABASE_URL"]
     monkeypatch.setenv("DATABASE_URL", database_url)

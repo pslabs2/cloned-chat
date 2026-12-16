@@ -1,12 +1,12 @@
 import { useState } from 'react'
-import { Menu, Pencil, Plus, Settings, Trash2 } from 'lucide-react'
-import { Brand } from './components/Brand'
+import { Menu, Settings } from 'lucide-react'
 import { Composer } from './components/Composer'
+import { ConversationSidebar } from './components/ConversationSidebar'
 import { EmbeddingModelPicker } from './components/EmbeddingModelPicker'
 import { MessageList } from './components/MessageList'
 import { ModelPicker } from './components/ModelPicker'
 import { ToolsMenu } from './components/ToolsMenu'
-import { Button, Dropdown, IconButton, Tooltip } from './components/ui'
+import { Dropdown, IconButton, Tooltip } from './components/ui'
 import { VersionInfo } from './components/VersionInfo'
 import { useChat } from './lib/useChat'
 import { getEmbeddingStatus } from './lib/embedding-models'
@@ -35,40 +35,16 @@ export default function App() {
   const locked = chat.isStreaming || chat.busy || chat.messages.some((m) => m.status === 'streaming')
 
   const newChat = () => { chat.reset(); mcp.reset() }
-  const rename = (id: string, current: string) => {
-    const title = window.prompt('Rename conversation', current)
-    if (title?.trim()) void chat.rename(id, title.trim())
-  }
-  const remove = (id: string) => {
-    if (window.confirm('Delete this conversation?')) void chat.remove(id)
-  }
 
   return (
     <div className="layout">
-      {sidebar && <aside className="sidebar" aria-label="Conversation history">
-        <Brand />
-        <Button className="new-chat" onClick={newChat} disabled={locked}>
-          <Plus aria-hidden size={16} />
-          New chat
-        </Button>
-        <nav aria-label="Conversations">
-          {chat.conversations.map((c) => <div className="conversation" key={c.id}>
-            <Button className="conversation-title" variant="ghost" aria-current={c.id === chat.conversationId ? 'page' : undefined}
-              onClick={() => void chat.open(c.id)} disabled={locked} title={c.title}>{c.title}</Button>
-            <Tooltip content={`Rename ${c.title}`}>
-              <IconButton className="conversation-action" label={`Rename ${c.title}`}
-                onClick={() => rename(c.id, c.title)} disabled={locked}>
-                <Pencil aria-hidden size={15} />
-              </IconButton>
-            </Tooltip>
-            <Tooltip content={`Delete ${c.title}`}>
-              <IconButton className="conversation-action" label={`Delete ${c.title}`}
-                onClick={() => remove(c.id)} disabled={locked}>
-                <Trash2 aria-hidden size={15} />
-              </IconButton>
-            </Tooltip>
-          </div>)}
-        </nav>
+      <ConversationSidebar
+        conversations={chat.conversations} activeId={chat.conversationId}
+        open={sidebar} onOpenChange={setSidebar} locked={locked}
+        loading={chat.historyLoading} error={chat.historyError} onRetry={() => void chat.refresh()}
+        onNew={newChat} onSelect={(id) => void chat.open(id)}
+        onRename={chat.rename} onDelete={chat.remove} onPin={chat.pin}
+      >
         <details className="settings">
           <summary><Settings size={17} aria-hidden /> Settings</summary>
           <div className="settings-panel">
@@ -87,7 +63,7 @@ export default function App() {
             </details>
           </div>
         </details>
-      </aside>}
+      </ConversationSidebar>
       <div className="app">
         <header className="header">
           <div className="header-leading">

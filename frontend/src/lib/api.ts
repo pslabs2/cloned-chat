@@ -25,6 +25,7 @@ export interface Conversation {
   title: string
   created_at: string
   updated_at: string
+  is_pinned?: boolean
 }
 
 export interface ConversationDetail extends Conversation {
@@ -48,6 +49,10 @@ export const getConversation = (id: string) =>
 export const renameConversation = (id: string, title: string) =>
   request<Conversation>(`/api/conversations/${id}`, {
     method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title }),
+  })
+export const pinConversation = (id: string, is_pinned: boolean) =>
+  request<Conversation>(`/api/conversations/${id}`, {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ is_pinned }),
   })
 export const deleteConversation = (id: string) =>
   request<void>(`/api/conversations/${id}`, { method: 'DELETE' })

@@ -123,6 +123,22 @@ def test_conversation_rejects_unknown_embedding_model_before_saving(api):
     assert provider.seen == []
 
 
+def test_shared_pin_state_survives_rename_and_reload(api):
+    client, _ = api
+    created = client.post("/api/conversations").json()
+    cid = created["id"]
+    assert created["is_pinned"] is False
+    pinned = client.patch(f"/api/conversations/{cid}", json={"is_pinned": True}).json()
+    assert pinned["is_pinned"] is True
+    assert pinned["updated_at"] == created["updated_at"]
+    renamed = client.patch(f"/api/conversations/{cid}", json={"title": "Pinned title"}).json()
+    assert renamed["is_pinned"]
+    assert client.get(f"/api/conversations/{cid}").json()["is_pinned"]
+    assert client.get("/api/conversations").json()[0]["is_pinned"]
+    unpinned = client.patch(f"/api/conversations/{cid}", json={"is_pinned": False}).json()
+    assert unpinned["is_pinned"] is False
+
+
 def test_conversation_reports_initial_context_overflow(api):
     from app.context import ContextBudgetExceeded
 

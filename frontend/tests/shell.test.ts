@@ -96,3 +96,36 @@ test('composer places embedding selection after model and reports both selection
   assert.match(markup, /Language model:.*Response model/)
   assert.match(markup, /Embedding model:.*Friendly embedding · ollama/)
 })
+
+test('sidebar renders branded navigation, pinned history, active titles and contextual actions', async (t) => {
+  const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' })
+  t.after(() => server.close())
+  const { ConversationSidebar } = await server.ssrLoadModule('/src/components/ConversationSidebar.tsx')
+  const props = {
+    conversations: [
+      { id: 'one', title: 'Pinned project', is_pinned: true, updated_at: '2020-01-01', created_at: '2020-01-01' },
+      { id: 'two', title: 'A very long conversation title', updated_at: '2020-01-01', created_at: '2020-01-01' },
+    ],
+    activeId: 'two', open: true, locked: false, loading: false, error: null,
+    onOpenChange() {}, onRetry() {}, onNew() {}, onSelect() {},
+    async onRename() {}, async onDelete() {}, async onPin() {},
+    children: createElement('details', null, createElement('summary', null, 'Settings')),
+  }
+  const markup = renderToStaticMarkup(createElement(ConversationSidebar, props))
+  assert.match(markup, /Pukar Labs/)
+  assert.match(markup, /New chat/)
+  assert.match(markup, /Search conversations/)
+  assert.match(markup, /aria-label="Pinned"/)
+  assert.match(markup, /aria-label="Older"/)
+  assert.match(markup, /aria-current="page"/)
+  assert.match(markup, /title="A very long conversation title"/)
+  assert.match(markup, /aria-label="Actions for A very long conversation title"/)
+  assert.ok(markup.indexOf('Settings') > markup.indexOf('aria-label="Conversations"'))
+  for (const [overrides, expected] of [
+    [{ conversations: [] }, /No conversations yet/],
+    [{ loading: true, conversations: [] }, /Loading conversations/],
+    [{ error: 'Offline', conversations: [] }, /Could not load conversation history: Offline/],
+  ] as const) {
+    assert.match(renderToStaticMarkup(createElement(ConversationSidebar, { ...props, ...overrides })), expected)
+  }
+})

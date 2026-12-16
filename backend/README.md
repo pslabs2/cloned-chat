@@ -20,7 +20,7 @@ run migrations and delete conversations from that database.
 
 - `GET /api/health` – health check
 - `POST /api/conversations`, `GET /api/conversations`, `GET /api/conversations/{id}`,
-  `PATCH /api/conversations/{id}` (`{"title": "..."}`), and
+  `PATCH /api/conversations/{id}` (`{"title": "...", "is_pinned": true}`; either field is optional), and
   `DELETE /api/conversations/{id}` manage history.
 - `POST /api/conversations/{id}/messages` accepts `{"content": "...", "model": "...",
   "embedding_model": "embeddinggemma", "mcp_servers": []}` or `{"retry": true}` for the latest failed response. The user message
@@ -46,6 +46,19 @@ run migrations and delete conversations from that database.
   once the last phrase is transcribed. Error close codes: `4400` invalid audio, `4502`
   speech-to-text failed or unreachable, `4503` `STT_URL` unset. Browser connections whose
   `Origin` isn't in `CORS_ORIGINS` are rejected with `403`.
+
+Conversation metadata includes `is_pinned` (default `false`) in create, list, detail,
+and PATCH responses. Pins use the existing shared history scope, not per-user
+preferences. Pin-only updates preserve `updated_at`; title updates still advance it.
+PATCH rejects empty updates, null fields, and blank titles with `422`. Existing
+title-only clients remain compatible. The list API returns the complete history,
+so frontend title search needs no additional endpoint.
+
+Migration `0004_conversation_pins` adds a non-null boolean column with a false
+server default, preserving all existing conversations and messages and supporting
+older writers. Run `uv run alembic upgrade head` before deploying the new backend
+(the existing container startup already does this). Downgrade removes only pin
+metadata. No new configuration, infrastructure, or authentication is required.
 
 ## Speech-to-text
 

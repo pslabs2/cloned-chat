@@ -8,9 +8,10 @@ from typing import Annotated, Literal
 import anyio
 from fastapi import APIRouter, Depends, HTTPException, Response
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import flag_modified
 
 from .. import conversations as service
 from ..config import get_settings
@@ -34,6 +35,7 @@ class ConversationOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: uuid.UUID
     title: str
+    is_pinned: bool
     created_at: datetime
     updated_at: datetime
 
@@ -52,11 +54,22 @@ class ConversationDetail(ConversationOut):
 
 
 class Rename(BaseModel):
-    title: str = Field(min_length=1, max_length=200)
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    is_pinned: bool | None = None
+
+    @model_validator(mode="after")
+    def require_update(self):
+        if not self.model_fields_set or any(
+            getattr(self, field) is None for field in self.model_fields_set
+        ):
+            raise ValueError("Provide a title or is_pinned; values cannot be null")
+        return self
 
     @field_validator("title")
     @classmethod
-    def strip_title(cls, value: str) -> str:
+    def strip_title(cls, value: str | None) -> str:
+        if value is None:
+            raise ValueError("Title cannot be null")
         value = value.strip()
         if not value:
             raise ValueError("Title cannot be blank")
@@ -111,8 +124,16 @@ async def get(conversation_id: uuid.UUID, session: Session) -> ConversationDetai
 @router.patch("/{conversation_id}", response_model=ConversationOut)
 async def rename(conversation_id: uuid.UUID, body: Rename, session: Session) -> Conversation:
     conversation = await service.get_conversation(session, conversation_id, lock=True)
-    conversation.title = body.title
-    conversation.updated_at = datetime.now(UTC)
+    if body.title is not None:
+        conversation.title = body.title
+    if body.is_pinned is not None:
+        conversation.is_pinned = body.is_pinned
+    conversation.updated_at = (
+        datetime.now(UTC) if body.title is not None else conversation.updated_at
+    )
+    if body.title is None:
+        # Include the unchanged timestamp in UPDATE to bypass the column's onupdate default.
+        flag_modified(conversation, "updated_at")
     await session.commit()
     return conversation
 
