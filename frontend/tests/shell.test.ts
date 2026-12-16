@@ -129,3 +129,68 @@ test('sidebar renders branded navigation, pinned history, active titles and cont
     assert.match(renderToStaticMarkup(createElement(ConversationSidebar, { ...props, ...overrides })), expected)
   }
 })
+
+test('Markdown renders useful formatting while rejecting raw HTML, unsafe URLs and remote images', async (t) => {
+  const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' })
+  t.after(() => server.close())
+  const { Markdown } = await server.ssrLoadModule('/src/components/Markdown.tsx')
+  const markup = renderToStaticMarkup(createElement(Markdown, { content: [
+    '# Heading', '', '| A | B |', '| - | - |', '| one | two |',
+    '', '> quote', '', '- item', '', '[bad](javascript:alert(1))',
+    '', '<script>alert("xss")</script>', '', '![tracking](https://example.com/pixel)',
+    '', '```js', 'const result = 42', '```',
+  ].join('\n') }))
+  assert.match(markup, /<h1>Heading<\/h1>/)
+  assert.match(markup, /<table>/)
+  assert.match(markup, /<blockquote>/)
+  assert.match(markup, /<li>item<\/li>/)
+  assert.match(markup, /class="hljs-keyword">const/)
+  assert.match(markup, /aria-label="Copy code"/)
+  assert.doesNotMatch(markup, /<script|javascript:|<img|example\.com\/pixel/)
+})
+
+test('suggestions are welcome-only and cluster suggestion requires configured integration', async (t) => {
+  const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' })
+  t.after(() => server.close())
+  const { Composer } = await server.ssrLoadModule('/src/components/Composer.tsx')
+  const props = { onSend() {}, onStop() {}, isStreaming: false, tools: null, model: null, embeddingModel: null }
+  const welcome = renderToStaticMarkup(createElement(Composer, { ...props, showSuggestions: true }))
+  assert.match(welcome, /Write code/)
+  assert.match(welcome, /Explore an idea/)
+  assert.doesNotMatch(welcome, /Inspect cluster/)
+  assert.match(renderToStaticMarkup(createElement(Composer, { ...props, showSuggestions: true, clusterConfigured: true })), /Inspect cluster/)
+  assert.doesNotMatch(renderToStaticMarkup(createElement(Composer, { ...props, clusterConfigured: true })), /Inspect cluster/)
+  assert.match(renderToStaticMarkup(createElement(Composer, { ...props, showSuggestions: true, disabled: true })), /<button type="button" disabled="">/)
+})
+
+test('activity shows actual status without rendering sensitive arguments or output', async (t) => {
+  const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' })
+  t.after(() => server.close())
+  const { ToolSteps } = await server.ssrLoadModule('/src/components/ToolSteps.tsx')
+  const markup = renderToStaticMarkup(createElement(ToolSteps, {
+    tools: [{ id: 'tool', name: 'pods_list', args: { token: 'secret-argument' }, output: 'secret-output', status: 'error' }],
+    streaming: false,
+  }))
+  assert.match(markup, /pods_list/)
+  assert.match(markup, /aria-label="Failed"/)
+  assert.doesNotMatch(markup, /secret-argument|secret-output/)
+})
+
+test('retry appears only on the latest failed assistant response', async (t) => {
+  const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' })
+  t.after(() => server.close())
+  const { MessageList } = await server.ssrLoadModule('/src/components/MessageList.tsx')
+  const messages = [
+    { id: 'failed', role: 'assistant', content: '', status: 'failed' },
+    { id: 'complete', role: 'assistant', content: 'Done', status: 'completed' },
+  ]
+  const render = (items: typeof messages) => renderToStaticMarkup(createElement(MessageList, {
+    messages: items, isStreaming: false, onRetry() {},
+  }))
+  assert.doesNotMatch(render(messages), /aria-label="Retry failed response"/)
+  assert.match(render(messages.slice(0, 1)), /aria-label="Retry failed response"/)
+  assert.match(render(messages), /aria-label="Copy response"/)
+  assert.match(renderToStaticMarkup(createElement(MessageList, {
+    messages: [], isStreaming: true, onRetry() {},
+  })), /Starting conversation/)
+})

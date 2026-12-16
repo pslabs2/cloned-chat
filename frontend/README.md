@@ -45,6 +45,20 @@ that retrieval is active. The Disabled option is shown when the backend exposes
 embedding metadata and sends `embedding_model: "none"`. Enter sends, Shift+Enter
 inserts a newline, and speech transcription appends to the current draft.
 
+The empty composer offers editable prompt suggestions without sending them. The
+cluster suggestion appears only when the Kubernetes MCP server is configured and
+enabled. Assistant responses render Markdown and syntax-highlighted code with copy
+controls. Raw HTML and remote images are not rendered, and links use the Markdown
+renderer’s safe URL filtering. Response copying and browser speech synthesis are
+available when supported; tool activity shows actual event names and statuses, not
+arguments or output. Streaming follows the latest message only while the reader is
+near the bottom; the Latest button returns to the end.
+
+The backend currently permits retrying only the latest failed response. Regenerating
+a completed or stopped response would require a separately designed backend API
+and persistence semantics; this UI does not offer a nonfunctional control or
+change the streaming protocol.
+
 ## Conversation sidebar
 
 Conversation history is shared by all clients. Pinned conversations appear first;

@@ -8,7 +8,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react'
-import { ArrowUp, LoaderCircle, Mic, Square } from 'lucide-react'
+import { ArrowUp, Code2, Lightbulb, LoaderCircle, Mic, Network, Square } from 'lucide-react'
 import { shouldSubmitOnEnter } from '../lib/composer'
 import { useTranscribe } from '../lib/useTranscribe'
 import { IconButton, Textarea, Tooltip } from './ui'
@@ -23,6 +23,8 @@ interface Props {
   embeddingModel: ReactNode
   modelLabel?: string
   embeddingModelLabel?: string
+  showSuggestions?: boolean
+  clusterConfigured?: boolean
 }
 
 export function Composer({
@@ -35,6 +37,8 @@ export function Composer({
   embeddingModel,
   modelLabel,
   embeddingModelLabel,
+  showSuggestions = false,
+  clusterConfigured = false,
 }: Props) {
   const [value, setValue] = useState('')
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -152,6 +156,18 @@ export function Composer({
         <span>Language model: {modelLabel ?? 'Server default'}</span>
         <span>Embedding model: {embeddingModelLabel ?? 'Loading…'}</span>
       </div>
+      {showSuggestions && <div className="suggestions" aria-label="Suggested prompts">
+        <button type="button" disabled={disabled} onClick={() => { setValue('Help me write code for '); textareaRef.current?.focus() }}>
+          <Code2 size={16} aria-hidden /> Write code
+        </button>
+        {clusterConfigured && <button type="button" disabled={disabled} onClick={() => {
+          setValue('Inspect my Kubernetes cluster and summarize its health.')
+          textareaRef.current?.focus()
+        }}><Network size={16} aria-hidden /> Inspect cluster</button>}
+        <button type="button" disabled={disabled} onClick={() => { setValue('Help me explore an idea: '); textareaRef.current?.focus() }}>
+          <Lightbulb size={16} aria-hidden /> Explore an idea
+        </button>
+      </div>}
     </>
   )
 }
