@@ -257,7 +257,10 @@ def test_retrieval_caches_and_isolates_models_and_conversations(api, monkeypatch
 
     gemma, again, qwen, counts = client.portal.call(run)
     assert (gemma, again, qwen) == (["alpha"], ["alpha"], ["beta"])
-    assert counts == {"embeddinggemma": 3, "qwen3-embedding:0.6b": 3}
+    assert counts == {
+        "embeddinggemma@embeddinggemma-v1@768": 3,
+        "qwen3-embedding:0.6b@qwen3-embedding-0.6b-v1@768": 3,
+    }
     assert len(clients["embeddinggemma"].calls) == 1
 
 

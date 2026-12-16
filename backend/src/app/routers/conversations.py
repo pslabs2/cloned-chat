@@ -16,7 +16,7 @@ from .. import conversations as service
 from ..config import get_settings
 from ..context import ContextBudgetExceeded
 from ..database import get_session
-from ..embeddings import DEFAULT_EMBEDDING_MODEL
+from ..embeddings import resolve_embedding_model
 from ..llm import Retract, ToolEnd, ToolStart, UnknownModelError
 from ..mcp import UnknownMcpServerError
 from ..models import Conversation
@@ -68,7 +68,7 @@ class Generate(BaseModel):
     retry: bool = False
     model: str | None = None
     mcp_servers: list[str] | None = None
-    embedding_model: str = DEFAULT_EMBEDDING_MODEL
+    embedding_model: str | None = None
 
     _validate_embedding_model = field_validator("embedding_model")(validate_embedding_model)
 
@@ -142,6 +142,10 @@ async def generate(
         servers = mcp.resolve(body.mcp_servers)
     except UnknownMcpServerError as exc:
         raise HTTPException(422, f"Unknown MCP server: {exc}") from None
+    try:
+        selected_embedding_model = resolve_embedding_model(body.embedding_model, get_settings())
+    except ValueError as exc:
+        raise HTTPException(422, f"{exc}") from None
     await service.recover_stale(session)
     message_id, history = await service.start_generation(session, conversation_id, body.content)
     provider_error = None
@@ -180,7 +184,7 @@ async def generate(
                     conversation_id,
                     older,
                     latest[0].content,
-                    body.embedding_model,
+                    selected_embedding_model,
                     settings,
                 )
                 if latest

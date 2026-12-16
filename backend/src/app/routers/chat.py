@@ -5,11 +5,19 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 
+from ..config import get_settings
 from ..context import ContextBudgetExceeded
-from ..embeddings import DEFAULT_EMBEDDING_MODEL, EMBEDDING_MODELS
+from ..embeddings import get_embedding_registry, resolve_embedding_model
 from ..llm import ModelRegistry, Retract, ToolEnd, ToolStart, UnknownModelError, get_registry
 from ..mcp import McpServers, UnknownMcpServerError, get_mcp_servers
-from ..schemas import ChatRequest, McpServerInfo, McpServerList, ModelInfo, ModelList
+from ..schemas import (
+    ChatRequest,
+    EmbeddingModelInfo,
+    McpServerInfo,
+    McpServerList,
+    ModelInfo,
+    ModelList,
+)
 
 router = APIRouter(prefix="/api", tags=["chat"])
 
@@ -27,11 +35,26 @@ async def list_models(registry: Registry) -> ModelList:
     for model_id in registry.model_ids:
         provider, _, name = model_id.partition(":")
         models.append(ModelInfo(id=model_id, provider=provider, name=name or provider))
+    settings = get_settings()
+    embedding_registry = get_embedding_registry(settings)
+    configured_ids = [model.id for model in embedding_registry]
+    default_embedding_model = resolve_embedding_model(None, settings)
     return ModelList(
         models=models,
         default=registry.default,
-        embedding_models=list(EMBEDDING_MODELS),
-        default_embedding_model=DEFAULT_EMBEDDING_MODEL,
+        embedding_models=configured_ids,
+        embedding_model_configs=[
+            EmbeddingModelInfo(
+                id=model.id,
+                name=model.name,
+                provider=model.provider,
+                dimensions=model.dimensions,
+                available=model.available,
+                capabilities=list(model.capabilities),
+            )
+            for model in embedding_registry
+        ],
+        default_embedding_model=default_embedding_model or "none",
     )
 
 

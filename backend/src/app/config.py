@@ -27,6 +27,10 @@ class Settings(BaseSettings):
     # Independent of the conversational models; only initialized when embeddings are used.
     embedding_provider: str = "ollama"
     embedding_model: str = Field(default="embeddinggemma", min_length=1)
+    embedding_models: Annotated[list[str], NoDecode] = [
+        "embeddinggemma",
+        "qwen3-embedding:0.6b",
+    ]
     embedding_dimensions: int = Field(default=768, gt=0)
     embedding_ollama_url: str = Field(default="http://localhost:11434", min_length=1)
     history_recent_messages: int = Field(default=20, ge=0)
@@ -76,6 +80,22 @@ class Settings(BaseSettings):
                 raise ValueError(f"{model_id!r} is not a `provider:model` id")
         if len(set(v)) != len(v):
             raise ValueError("model ids must be unique")
+        return v
+
+    @field_validator("embedding_models", mode="before")
+    @classmethod
+    def split_embedding_models(cls, v: object) -> object:
+        if isinstance(v, str):
+            v = [m.strip() for m in v.split(",") if m.strip()]
+        return v
+
+    @field_validator("embedding_models")
+    @classmethod
+    def check_embedding_models(cls, v: list[str]) -> list[str]:
+        if not v:
+            raise ValueError("at least one embedding model is required")
+        if len(set(v)) != len(v):
+            raise ValueError("embedding model ids must be unique")
         return v
 
 

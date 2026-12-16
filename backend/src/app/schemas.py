@@ -2,12 +2,14 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-from .embeddings import DEFAULT_EMBEDDING_MODEL, EMBEDDING_MODELS
+from .config import get_settings
+from .embeddings import resolve_embedding_model
 
 
-def validate_embedding_model(value: str) -> str:
-    if value not in EMBEDDING_MODELS:
-        raise ValueError(f"Unsupported embedding model: {value}")
+def validate_embedding_model(value: str | None) -> str | None:
+    if value is None or value == "none":
+        return value
+    resolve_embedding_model(value, get_settings())
     return value
 
 
@@ -22,7 +24,7 @@ class ChatRequest(BaseModel):
     model: str | None = None
     # Ids from GET /api/mcp-servers the agent may use; all configured servers when omitted.
     mcp_servers: list[str] | None = None
-    embedding_model: str = DEFAULT_EMBEDDING_MODEL
+    embedding_model: str | None = None
 
     _validate_embedding_model = field_validator("embedding_model")(validate_embedding_model)
 
@@ -33,10 +35,20 @@ class ModelInfo(BaseModel):
     name: str
 
 
+class EmbeddingModelInfo(BaseModel):
+    id: str
+    name: str
+    provider: str
+    dimensions: int
+    available: bool | None
+    capabilities: list[str]
+
+
 class ModelList(BaseModel):
     models: list[ModelInfo]
     default: str
     embedding_models: list[str]
+    embedding_model_configs: list[EmbeddingModelInfo]
     default_embedding_model: str
 
 
