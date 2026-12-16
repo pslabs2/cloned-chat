@@ -100,7 +100,10 @@ models exposed to clients with `EMBEDDING_MODELS`; the default remains independe
 selection and is set by `EMBEDDING_MODEL`. The existing frontend stores its selection in
 localStorage and sends it with each chat request. `/api/models` returns legacy
 `embedding_models` IDs plus `embedding_model_configs` metadata (provider, dimensions,
-availability, and capabilities) and `default_embedding_model`. Unknown choices receive `422`.
+availability, and capabilities) and `default_embedding_model`. Availability is `null` because
+the backend does not probe Ollama model installation. The current capability is
+`conversation-retrieval`; stateless `/api/chat` does not retrieve older messages. Unknown
+choices receive `422`.
 Send `embedding_model: "none"` to explicitly disable semantic retrieval for a request.
 Omitting the field preserves the configured default; existing clients that omit it remain
 backward compatible.
@@ -138,12 +141,16 @@ cancellation propagates. No retries, fallback vectors, or automatic model downlo
 For long conversations, the latest user message, up to 20 preceding messages, and up to five
 relevant older messages from the same conversation are included in chronological order.
 Short conversations keep their full history. Older message embeddings are generated on demand
-and cached separately for each model and dimensions, so switching models does not overwrite existing vectors.
-Migration `0003` adds `model_version` and `dimensions` to `message_embeddings` and composite
-model-specific indexes. Existing rows preserve their original `model` but receive an unknown
-version marker and are not silently compared or reused; they remain stored and are regenerated
-under a compatible model key on demand. Configure only known Ollama models; unsupported
-selections or incompatible vector dimensions fail explicitly instead of falling back.
+and cached separately for each model release and dimensions, so switching models does not
+overwrite existing vectors. Bump that model's `model_version` in `src/app/embeddings.py` when
+its Ollama artifact changes. Migration `0003` adds defaulted `model_version` and `dimensions`
+columns and a composite B-tree index while retaining the original `(message_id, model)` primary
+key. This is compatible with rolling updates: old pods can still insert without the added
+columns, and new releases use versioned storage model keys. Existing vectors remain stored with
+an unknown version marker and are not silently reused or assigned a verified identity. Retrieval
+uses exact distance ordering over filtered conversation/model rows, not a shared approximate
+index. Configure only known Ollama models; unsupported selections or incompatible vector
+dimensions fail explicitly instead of falling back.
 If retrieval fails, the recent history is used and the error is logged. Configure the limits
 with `HISTORY_RECENT_MESSAGES` and `HISTORY_RETRIEVED_MESSAGES`.
 
@@ -155,12 +162,14 @@ current user message are retained; optional older context is removed first. If r
 does not fit, the API reports `CONTEXT_BUDGET_EXCEEDED`. Character estimates are not model
 token counts and cannot guarantee every provider's token limit.
 
-For Kubernetes, configure these four variables in
-`pslabs2/infra`'s `apps/cloned-chat/values.yaml`, using
-`http://ollama.ollama.svc.cluster.local:11434` for `EMBEDDING_OLLAMA_URL`, and add
-both `embeddinggemma` and `qwen3-embedding:0.6b` to the shared Ollama deployment's `MODELS` list. Keep the existing chat model
-in that list. Syncing the model preload restarts the single-replica Ollama deployment; existing
-CPU/memory limits and its one-loaded-model policy still apply.
+For Kubernetes, deployed backend settings are sourced from `pslabs2/infra`'s
+`apps/cloned-chat/values.yaml`; use `http://ollama.ollama.svc.cluster.local:11434` for
+`EMBEDDING_OLLAMA_URL`. The default `EMBEDDING_MODELS` allowlist exposes both supported models.
+Ensure configured models are in the shared Ollama deployment's `MODELS` list and keep the
+existing chat model there. If changing the deployed allowlist or preloads, make a companion
+infra change; this PR does not modify infrastructure. Syncing model preloads restarts the
+single-replica Ollama deployment; existing CPU/memory limits and its one-loaded-model policy
+still apply.
 
 ## Orchestration
 

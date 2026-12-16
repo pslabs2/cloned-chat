@@ -40,7 +40,7 @@ class EmbeddingModelInfo(BaseModel):
     name: str
     provider: str
     dimensions: int
-    available: bool
+    available: bool | None
     capabilities: list[str]
 
 

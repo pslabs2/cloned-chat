@@ -26,8 +26,8 @@ class EmbeddingModel:
     provider: str
     dimensions: int
     model_version: str
-    available: bool = True
-    capabilities: tuple[str, ...] = ("text", "semantic-retrieval")
+    available: bool | None = None
+    capabilities: tuple[str, ...] = ("conversation-retrieval",)
 
 
 EMBEDDING_MODEL_REGISTRY: dict[str, EmbeddingModel] = {
@@ -36,14 +36,14 @@ EMBEDDING_MODEL_REGISTRY: dict[str, EmbeddingModel] = {
         name="EmbeddingGemma",
         provider="ollama",
         dimensions=768,
-        model_version="embeddinggemma",
+        model_version="embeddinggemma-v1",
     ),
     "qwen3-embedding:0.6b": EmbeddingModel(
         id="qwen3-embedding:0.6b",
         name="Qwen3 Embedding 0.6B",
         provider="ollama",
         dimensions=768,
-        model_version="qwen3-embedding:0.6b",
+        model_version="qwen3-embedding-0.6b-v1",
     ),
 }
 

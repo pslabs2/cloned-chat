@@ -25,6 +25,7 @@ def test_settings_read_embedding_environment_independently(monkeypatch):
     for key, value in {
         "EMBEDDING_PROVIDER": "ollama",
         "EMBEDDING_MODEL": "embeddinggemma:latest",
+        "EMBEDDING_MODELS": "embeddinggemma,qwen3-embedding:0.6b",
         "EMBEDDING_DIMENSIONS": "256",
         "EMBEDDING_OLLAMA_URL": "http://embedding-server:11434",
         "LLM_MODELS": "echo,ollama:llama3.2:3b",
@@ -34,6 +35,7 @@ def test_settings_read_embedding_environment_independently(monkeypatch):
     settings = Settings(_env_file=None)
     assert settings.embedding_provider == "ollama"
     assert settings.embedding_model == "embeddinggemma:latest"
+    assert settings.embedding_models == ["embeddinggemma", "qwen3-embedding:0.6b"]
     assert settings.embedding_dimensions == 256
     assert settings.embedding_ollama_url == "http://embedding-server:11434"
     assert settings.llm_models == ["echo", "ollama:llama3.2:3b"]

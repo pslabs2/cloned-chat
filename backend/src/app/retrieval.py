@@ -36,10 +36,12 @@ async def retrieve_older(
             raise EmbeddingError(
                 f"Selected embedding model requires {metadata.dimensions} dimensions"
             )
+        # Keep the original primary key usable by old pods while isolating model releases.
+        storage_model = f"{model}@{metadata.model_version}@{metadata.dimensions}"
         ids = [m.id for m in older]
         existing_query = text(
             "SELECT message_id FROM message_embeddings "
-            "WHERE model = :model AND model_version = :model_version "
+            "WHERE model = :storage_model AND model_version = :model_version "
             "AND dimensions = :dimensions AND message_id IN :ids"
         ).bindparams(bindparam("ids", expanding=True))
         existing = set(
@@ -47,7 +49,7 @@ async def retrieve_older(
                 await session.execute(
                     existing_query,
                     {
-                        "model": model,
+                        "storage_model": storage_model,
                         "model_version": metadata.model_version,
                         "dimensions": metadata.dimensions,
                         "ids": ids,
@@ -68,11 +70,11 @@ async def retrieve_older(
                         "VALUES ("
                         ":id, :model, :model_version, :dimensions, CAST(:embedding AS vector)"
                         ") "
-                        "ON CONFLICT (message_id, model, model_version, dimensions) DO NOTHING"
+                        "ON CONFLICT (message_id, model) DO NOTHING"
                     ),
                     {
                         "id": message.id,
-                        "model": model,
+                        "model": storage_model,
                         "model_version": metadata.model_version,
                         "dimensions": metadata.dimensions,
                         "embedding": _vector(vector),
@@ -83,7 +85,7 @@ async def retrieve_older(
         search = text(
             "SELECT e.message_id FROM message_embeddings e "
             "JOIN messages m ON m.id = e.message_id "
-            "WHERE e.model = :model AND e.model_version = :model_version "
+            "WHERE e.model = :storage_model AND e.model_version = :model_version "
             "AND e.dimensions = :dimensions "
             "AND m.conversation_id = :conversation_id "
             "AND e.message_id IN :ids "
@@ -95,7 +97,7 @@ async def retrieve_older(
                 await session.execute(
                     search,
                     {
-                        "model": model,
+                        "storage_model": storage_model,
                         "model_version": metadata.model_version,
                         "dimensions": metadata.dimensions,
                         "conversation_id": conversation_id,
