@@ -46,7 +46,7 @@ export function Markdown({ content }: { content: string }) {
         pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
         table: ({ children }) => <div className="table-scroll"><table>{children}</table></div>,
         img: () => null,
-        a: ({ children, href }) => <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>,
+        a: ({ children, href, node: _node, ...props }) => <a {...props} href={href} target={href?.startsWith('#') ? undefined : '_blank'} rel="noopener noreferrer">{children}</a>,
       }}
     >{content}</ReactMarkdown>
   </div>
