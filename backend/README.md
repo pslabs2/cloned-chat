@@ -18,17 +18,19 @@ run migrations and delete conversations from that database.
 
 ## Administrator knowledge base
 
-The knowledge base is shared across the application, not attached to any conversation. It is
-storage and ingestion only: it is not yet searched or used by chat, and there are no document
-management HTTP endpoints or uploads. Migration `0005` adds collections, documents, page-aware
-chunks and model-specific pgvector embeddings. The existing PostgreSQL volume and backups must
-cover these tables; downgrading this migration permanently deletes the knowledge base.
+The knowledge base is shared across the application, not attached to any conversation. The
+backend provides ingestion and independent semantic retrieval, but chat does not use it yet and
+there are no document management HTTP endpoints or uploads. Migration `0005` adds collections,
+documents, page-aware chunks and model-specific pgvector embeddings. The existing PostgreSQL volume
+and backups must cover these tables; downgrading this migration permanently deletes the knowledge
+base.
 
 The CLI has **no application-level authentication**. Only trusted administrators should have
 shell/container access and credentials to the database and Ollama. Database users with write
 access can bypass the CLI. Limit database access, protect backups, and use a trusted Ollama
 endpoint: extracted text is stored in PostgreSQL and sent to Ollama for embedding. PDF bytes
-themselves are not stored. Do not commit private PDFs or credentials.
+themselves are not stored. Search queries are also sent to Ollama, and CLI search output contains
+document text. Do not commit private PDFs or credentials.
 
 After configuring `DATABASE_URL`, the existing `EMBEDDING_*` settings, and pulling the desired
 configured Ollama model, run the migration and CLI from `backend/`:
@@ -38,6 +40,8 @@ uv run alembic upgrade head
 uv run python -m app.knowledge_cli ingest /secure/path/handbook.pdf --collection policies
 uv run python -m app.knowledge_cli ingest /secure/path/handbook.pdf --collection policies \
   --model qwen3-embedding:0.6b
+uv run python -m app.knowledge_cli search 'What is the policy?' --collection policies \
+  --top-k 5 --min-similarity 0.5 --max-context-chars 4000
 uv run python -m app.knowledge_cli delete --collection policies --name handbook.pdf
 ```
 
@@ -59,6 +63,28 @@ inspect input documents for missing content. Chunking is not token-based, so cho
 for the embedding model. Only configured models from the existing registry are accepted;
 embeddings are stored with their model version and dimension, and Ollama must be reachable during
 ingestion.
+
+### Semantic retrieval
+
+`search` embeds the query with the configured default model (`--model` selects another configured
+model) and performs an exact pgvector cosine similarity search. Only vectors matching that model's
+ID, registry version, and dimensions are compared. After a model version change, re-ingest each
+document with that model to generate compatible vectors. Zero vectors are not searchable; a zero
+query vector fails explicitly. Empty results print `[]`; embedding and database failures are not
+silently ignored.
+
+`--collection` can be repeated to search named collections; omitting it searches all collections.
+`--top-k` (default 5) limits the number of matches, and `--min-similarity` (default 0, range -1 to
+1) is an inclusive cosine similarity threshold. Results are ordered by decreasing similarity with
+deterministic tie-breaking. `--max-context-chars` (default 4000) bounds the sum of returned chunk
+text characters, not JSON/source metadata or model tokens. The last matching chunk is truncated
+if needed, with `truncated: true`; lower-ranked chunks are then omitted. Output is a JSON array
+containing collection and document names, document and chunk IDs, chunk ordinal, one-based page
+number, text, similarity and truncation status.
+
+Internal callers can use `await retrieve_knowledge(session, query, model=..., top_k=...,
+min_similarity=..., collections=..., max_context_chars=...)` from `app.knowledge_retrieval`;
+the caller manages the async database session. No chat orchestration uses this service yet.
 
 ## API
 
