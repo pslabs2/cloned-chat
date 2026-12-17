@@ -10,13 +10,57 @@ uv run pytest
 uv run ruff check . && uv run ruff format .
 ```
 
-## API
-
 Configure `DATABASE_URL` with a `postgresql+asyncpg` URL; `DATABASE_POOL_SIZE` and
 `DATABASE_MAX_OVERFLOW` control the connection pool (defaults 5 and 10). See the root README
 for local PostgreSQL and deployment setup. The container applies Alembic migrations at startup.
 For integration tests, set `TEST_DATABASE_URL` to a **disposable** PostgreSQL database; the tests
 run migrations and delete conversations from that database.
+
+## Administrator knowledge base
+
+The knowledge base is shared across the application, not attached to any conversation. It is
+storage and ingestion only: it is not yet searched or used by chat, and there are no document
+management HTTP endpoints or uploads. Migration `0005` adds collections, documents, page-aware
+chunks and model-specific pgvector embeddings. The existing PostgreSQL volume and backups must
+cover these tables; downgrading this migration permanently deletes the knowledge base.
+
+The CLI has **no application-level authentication**. Only trusted administrators should have
+shell/container access and credentials to the database and Ollama. Database users with write
+access can bypass the CLI. Limit database access, protect backups, and use a trusted Ollama
+endpoint: extracted text is stored in PostgreSQL and sent to Ollama for embedding. PDF bytes
+themselves are not stored. Do not commit private PDFs or credentials.
+
+After configuring `DATABASE_URL`, the existing `EMBEDDING_*` settings, and pulling the desired
+configured Ollama model, run the migration and CLI from `backend/`:
+
+```bash
+uv run alembic upgrade head
+uv run python -m app.knowledge_cli ingest /secure/path/handbook.pdf --collection policies
+uv run python -m app.knowledge_cli ingest /secure/path/handbook.pdf --collection policies \
+  --model qwen3-embedding:0.6b
+uv run python -m app.knowledge_cli delete --collection policies --name handbook.pdf
+```
+
+Documents are keyed by collection and name (`--name` overrides the filename). A SHA-256 hash of
+the PDF bytes and the chunk settings determine whether the document is unchanged; repeating an
+ingest generates only missing embeddings for the selected model/version. Adding a different
+model preserves existing embeddings. To replace changed bytes or change chunk settings, repeat
+the ingest with `--replace`; this atomically removes **all** old chunks and model embeddings, so
+re-ingest other desired models afterwards. Deletion also cascades to all chunks and embeddings.
+Both operations serialize concurrent changes to the same document. If extraction, embedding or
+database writes fail, the transaction rolls back and the previous document remains intact.
+
+Chunk size and overlap are character counts (`--chunk-size`, default 1200; `--overlap`, default
+200, nonnegative and smaller than chunk size). Chunks never cross pages; overlap applies within
+each page, and page numbers are one-based. Text-only extraction uses pypdf; scanned, empty,
+encrypted or otherwise unreadable PDFs require preprocessing. Image-only pages are skipped, and a
+PDF with no extractable text fails rather than creating an empty document. No OCR is performed;
+inspect input documents for missing content. Chunking is not token-based, so choose a size suitable
+for the embedding model. Only configured models from the existing registry are accepted;
+embeddings are stored with their model version and dimension, and Ollama must be reachable during
+ingestion.
+
+## API
 
 - `GET /api/health` – health check
 - `POST /api/conversations`, `GET /api/conversations`, `GET /api/conversations/{id}`,
