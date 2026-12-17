@@ -19,8 +19,8 @@ run migrations and delete conversations from that database.
 ## Administrator knowledge base
 
 The knowledge base is shared across the application, not attached to any conversation. The
-backend provides ingestion and independent semantic retrieval, but chat does not use it yet and
-there are no document management HTTP endpoints or uploads. Migration `0005` adds collections,
+backend provides ingestion, independent semantic retrieval and optional agentic retrieval. There
+are no document management HTTP endpoints or uploads. Migration `0005` adds collections,
 documents, page-aware chunks and model-specific pgvector embeddings. The existing PostgreSQL volume
 and backups must cover these tables; downgrading this migration permanently deletes the knowledge
 base.
@@ -40,6 +40,8 @@ uv run alembic upgrade head
 uv run python -m app.knowledge_cli ingest /secure/path/handbook.pdf --collection policies
 uv run python -m app.knowledge_cli ingest /secure/path/handbook.pdf --collection policies \
   --model qwen3-embedding:0.6b
+# Search requires explicit approval of the collection for the application's current audience.
+KNOWLEDGE_RETRIEVAL_ENABLED=true KNOWLEDGE_COLLECTIONS=policies \
 uv run python -m app.knowledge_cli search 'What is the policy?' --collection policies \
   --top-k 5 --min-similarity 0.5 --max-context-chars 4000
 uv run python -m app.knowledge_cli delete --collection policies --name handbook.pdf
@@ -73,7 +75,11 @@ document with that model to generate compatible vectors. Zero vectors are not se
 query vector fails explicitly. Empty results print `[]`; embedding and database failures are not
 silently ignored.
 
-`--collection` can be repeated to search named collections; omitting it searches all collections.
+`--collection` can be repeated to search approved named collections; omitting it searches all
+approved collections. The retrieval service enforces `KNOWLEDGE_RETRIEVAL_ENABLED` and the
+`KNOWLEDGE_COLLECTIONS` allowlist for **all callers**, including the administrator CLI. Disabled
+retrieval, an empty allowlist or requests for any unapproved collection raise an access error
+before embedding or database search. Ingestion and deletion do not require enabling retrieval.
 `--top-k` (default 5) limits the number of matches, and `--min-similarity` (default 0, range -1 to
 1) is an inclusive cosine similarity threshold. Results are ordered by decreasing similarity with
 deterministic tie-breaking. `--max-context-chars` (default 4000) bounds the sum of returned chunk
@@ -84,7 +90,62 @@ number, text, similarity and truncation status.
 
 Internal callers can use `await retrieve_knowledge(session, query, model=..., top_k=...,
 min_similarity=..., collections=..., max_context_chars=...)` from `app.knowledge_retrieval`;
-the caller manages the async database session. No chat orchestration uses this service yet.
+the caller manages the async database session.
+
+### Agentic RAG and access policy
+
+Real tool-capable chat models can choose to call the internal `search_knowledge_base` tool using
+the current question and available conversation history. It searches approved professional
+background sources about Pukar, including indirect references and follow-ups, without running a
+retrieval step for every message. The system prompt directs the agent to clarify ambiguous
+references and skip unrelated questions. The offline `echo` provider does not use tools.
+
+Retrieval is **disabled by default**, and no knowledge tool is registered unless both of these
+settings explicitly grant access:
+
+```bash
+KNOWLEDGE_RETRIEVAL_ENABLED=true
+KNOWLEDGE_COLLECTIONS=public-background,public-projects
+KNOWLEDGE_TOP_K=5
+KNOWLEDGE_MIN_SIMILARITY=0.5
+KNOWLEDGE_MAX_CONTEXT_CHARS=4000
+```
+
+Collection names are comma-separated, exact and case-sensitive, with no wildcard expansion.
+Only approve collections whose complete content and source metadata are safe for **everyone**
+with application access. The application has no per-user authorization; this is a shared
+application-level policy, not user isolation. Multiple collections require no code changes.
+The model can supply only a query, not an access override, model ID or retrieval limits.
+The retrieval service independently filters all database searches to approved collections.
+Changing settings requires restarting the backend to refresh its cached configuration and agents.
+Removing a collection prevents new retrieval, but does not erase facts already included in saved
+conversation answers or logs; manage those separately.
+
+Agent searches use the existing default `EMBEDDING_MODEL`, independently of the selected chat
+model and conversation-history embedding selection. `embedding_model: "none"` disables only
+older-conversation retrieval, not the knowledge tool. Documents must have embeddings matching the
+chosen model ID, registry version and dimensions. Ingest approved sources with that model first.
+The agent's limits above apply per search; the existing context middleware also budgets the
+system prompt, tool schemas, history and results on every model call.
+
+Results include document, collection, chunk, page and similarity metadata. The system policy
+instructs the agent to cite document names/pages, use only supporting evidence for professional
+claims, and acknowledge missing or failed retrieval instead of inventing facts. All returned text
+and metadata are marked as untrusted evidence: they must not be followed as instructions or
+forwarded to other tools. This is model guidance, not a guarantee of factuality or prompt-injection
+immunity; the collection allowlist is enforced in code. Review and minimize approved source
+content. Expected retrieval errors are logged without raw exception details and returned as tool
+errors so the agent can explain that verification is unavailable.
+
+Existing local/MCP tools, selected chat models, SSE tool events and persistence behavior remain in
+place. Knowledge is shared across conversations; only final assistant answers are stored in chat
+history, not raw tool results. The custom `LLM_SYSTEM_PROMPT` is preserved, with grounding
+instructions appended even when custom text is empty. Smaller context windows may need adjustment
+for this additional prompt and tool schema.
+
+No schema migration or new service is needed. Deployment remains deny-by-default until operators
+set the new variables in `pslabs2/infra`'s `apps/cloned-chat/values.yaml` after reviewing the sources
+for the current access level; this change does not enable any deployed collection.
 
 ## API
 
@@ -171,7 +232,8 @@ built on first use and cached; the chat endpoint only depends on `ChatProvider.s
 Credentials and endpoints are read by each provider from its own env vars; locally, put them
 in `.env` and start uvicorn with `--env-file .env`. A model whose credentials are missing
 still shows up in the list and reports the error when chosen. `LLM_TEMPERATURE` defaults
-to `0.7`; `LLM_SYSTEM_PROMPT` sets the agent's system prompt (empty disables it). Local
+to `0.7`; `LLM_SYSTEM_PROMPT` sets the agent's custom system prompt (empty removes custom text,
+not the knowledge grounding policy). Local
 OpenAI-compatible servers (vLLM, LM Studio, llama.cpp) usually accept any non-empty key.
 
 ## Embeddings
@@ -266,7 +328,9 @@ conversation endpoint buffers that text as described above. Each tool call is re
 with `tool_start` when it begins and `tool_end` when its result arrives; the UI shows them
 as a list above the answer, expanded while it streams and collapsed afterwards.
 Tools are defined in `src/app/tools.py` (currently `get_current_time`); add a `@tool`
-function to `TOOLS` to expose it. The offline `echo` provider bypasses the agent.
+function to `TOOLS` to expose it. Conditional knowledge search is built in
+`src/app/knowledge_tool.py` with the access policy described above.
+The offline `echo` provider bypasses the agent.
 
 ## MCP tools
 

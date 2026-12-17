@@ -23,6 +23,8 @@ def embedding_client(monkeypatch):
         _env_file=None,
         embedding_models=["embeddinggemma", "qwen3-embedding:0.6b"],
         embedding_model="embeddinggemma",
+        knowledge_retrieval_enabled=True,
+        knowledge_collections=["approved"],
     )
     client = create_autospec(Embeddings, instance=True)
     client.aembed_query = AsyncMock(return_value=[1.0] + [0.0] * 767)
@@ -83,6 +85,31 @@ def test_embedding_failure_propagates(embedding_client):
     session.execute.assert_not_awaited()
 
 
+@pytest.mark.parametrize(
+    "enabled,allowed,requested",
+    [
+        (False, ["approved"], None),
+        (True, [], None),
+        (True, ["approved"], ["private"]),
+        (True, ["approved"], ["approved", "private"]),
+    ],
+)
+def test_access_denied_before_embedding_or_database(
+    monkeypatch, embedding_client, enabled, allowed, requested
+):
+    settings = Settings(
+        _env_file=None,
+        knowledge_retrieval_enabled=enabled,
+        knowledge_collections=allowed,
+    )
+    monkeypatch.setattr(knowledge_retrieval, "get_settings", lambda: settings)
+    session = AsyncMock()
+    with pytest.raises(knowledge_retrieval.KnowledgeAccessError):
+        asyncio.run(knowledge_retrieval.retrieve_knowledge(session, "query", collections=requested))
+    embedding_client.aembed_query.assert_not_awaited()
+    session.execute.assert_not_awaited()
+
+
 @pytest.mark.skipif(
     not os.environ.get("TEST_DATABASE_URL"), reason="requires disposable PostgreSQL"
 )
@@ -95,6 +122,11 @@ def test_cosine_ranking_model_isolation_collection_and_budget(monkeypatch, embed
     suffix = str(uuid.uuid4())
     collection_a = f"a-{suffix}"
     collection_b = f"b-{suffix}"
+    knowledge_retrieval.get_settings().knowledge_collections = [
+        collection_a,
+        collection_b,
+        "nonexistent",
+    ]
     version = EMBEDDING_MODEL_REGISTRY["embeddinggemma"].model_version
 
     async def exercise():
@@ -236,6 +268,11 @@ def test_cosine_ranking_model_isolation_collection_and_budget(monkeypatch, embed
             assert [r.content for r in await search(model="qwen3-embedding:0.6b")] == [
                 "incompatible"
             ]
+            # Default searches must never include stored but unapproved collections.
+            knowledge_retrieval.get_settings().knowledge_collections = [collection_a, "nonexistent"]
+            assert [r.content for r in await search()] == ["alpha", "bravo"]
+            with pytest.raises(knowledge_retrieval.KnowledgeAccessError):
+                await search(collections=[collection_b])
         finally:
             async with factory() as session, session.begin():
                 await session.execute(

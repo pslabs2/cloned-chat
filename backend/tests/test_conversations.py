@@ -1,15 +1,21 @@
+import json
 import os
 import subprocess
 import uuid
 from datetime import UTC, datetime, timedelta
+from unittest.mock import AsyncMock, create_autospec
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select, update
+from langchain_core.embeddings import Embeddings
+from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, ToolMessage
+from langchain_core.outputs import ChatGenerationChunk
+from sqlalchemy import delete, select, text, update
 
 from app.config import get_settings
 from app.database import get_session_factory
-from app.llm import ModelRegistry, Retract, get_registry
+from app.llm import McpAgentProvider, ModelRegistry, Retract, get_registry
 from app.main import app
 from app.mcp import McpServers, get_mcp_servers
 from app.models import Message
@@ -121,6 +127,153 @@ def test_conversation_rejects_unknown_embedding_model_before_saving(api):
     assert response.status_code == 422
     assert client.get(f"/api/conversations/{cid}").json()["messages"] == []
     assert provider.seen == []
+
+
+class KnowledgeModel(GenericFakeChatModel):
+    seen: list = []
+
+    def bind_tools(self, tools, **kwargs):
+        return self
+
+    def _stream(self, messages, *args, **kwargs):
+        self.seen.append(messages)
+        message = next(self.messages)
+        if message.content:
+            yield ChatGenerationChunk(message=AIMessageChunk(content=message.content))
+        if message.tool_calls:
+            yield ChatGenerationChunk(
+                message=AIMessageChunk(
+                    content="",
+                    tool_call_chunks=[
+                        {**call, "args": json.dumps(call["args"]), "index": index}
+                        for index, call in enumerate(message.tool_calls)
+                    ],
+                )
+            )
+
+
+def test_agent_knowledge_is_shared_and_only_final_answers_persist(api, monkeypatch):
+    from app import knowledge_retrieval
+    from app.embeddings import EMBEDDING_MODEL_REGISTRY, EmbeddingService
+    from app.models import KnowledgeChunk, KnowledgeCollection, KnowledgeDocument
+    from app.retrieval import _vector
+
+    client, _ = api
+    settings = get_settings()
+    collection_name = f"public-test-{uuid.uuid4()}"
+    settings.knowledge_retrieval_enabled = True
+    settings.knowledge_collections = [collection_name]
+    settings.embedding_models = ["embeddinggemma", "qwen3-embedding:0.6b"]
+    settings.embedding_model = "embeddinggemma"
+    settings.knowledge_min_similarity = 0.8
+    embedding_client = create_autospec(Embeddings, instance=True)
+    embedding_client.aembed_query = AsyncMock(return_value=[1.0] + [0.0] * 767)
+    monkeypatch.setattr(
+        knowledge_retrieval,
+        "get_embeddings",
+        lambda model: EmbeddingService(embedding_client, 768),
+    )
+    model = KnowledgeModel(
+        messages=iter(
+            message
+            for _ in range(3)
+            for message in (
+                AIMessage(
+                    content="Checking",
+                    tool_calls=[
+                        {
+                            "name": "search_knowledge_base",
+                            "id": "kb_1",
+                            "args": {"query": "Pukar professional background"},
+                        }
+                    ],
+                ),
+                AIMessage(content="Supported response (synthetic.pdf, page 2)."),
+            )
+        ),
+        seen=[],
+    )
+    provider = McpAgentProvider(model, settings, McpServers())
+    app.dependency_overrides[get_registry] = lambda: ModelRegistry(
+        ["fake:knowledge"], lambda _: provider
+    )
+
+    async def seed():
+        async with get_session_factory()() as session, session.begin():
+            collection = KnowledgeCollection(id=uuid.uuid4(), name=collection_name)
+            session.add(collection)
+            await session.flush()
+            doc = KnowledgeDocument(
+                id=uuid.uuid4(),
+                collection_id=collection.id,
+                name="synthetic.pdf",
+                content_hash="a" * 64,
+                chunk_size=100,
+                chunk_overlap=0,
+            )
+            session.add(doc)
+            await session.flush()
+            chunk = KnowledgeChunk(
+                id=uuid.uuid4(),
+                document_id=doc.id,
+                ordinal=0,
+                page_number=2,
+                content="Synthetic evidence for testing, not biographical information.",
+            )
+            session.add(chunk)
+            await session.flush()
+            await session.execute(
+                text(
+                    "INSERT INTO knowledge_embeddings "
+                    "(chunk_id, model, model_version, dimensions, embedding) "
+                    "VALUES (:id, 'embeddinggemma', :version, 768, CAST(:vector AS vector))"
+                ),
+                {
+                    "id": chunk.id,
+                    "version": EMBEDDING_MODEL_REGISTRY["embeddinggemma"].model_version,
+                    "vector": _vector([1.0] + [0.0] * 767),
+                },
+            )
+
+    async def cleanup():
+        async with get_session_factory()() as session, session.begin():
+            await session.execute(
+                delete(KnowledgeCollection).where(KnowledgeCollection.name == collection_name)
+            )
+
+    client.portal.call(seed)
+    try:
+        first_id = client.post("/api/conversations").json()["id"]
+        questions = ["Tell me about Pukar's background.", "What projects did he work on?"]
+        for question in questions:
+            response = client.post(
+                f"/api/conversations/{first_id}/messages",
+                json={"content": question, "model": "fake:knowledge", "embedding_model": "none"},
+            )
+            assert "event: done" in response.text
+            assert '"name": "search_knowledge_base"' in response.text
+            assert "Checking" not in response.text
+        history = client.get(f"/api/conversations/{first_id}").json()["messages"]
+        assert [m["role"] for m in history] == ["user", "assistant", "user", "assistant"]
+        assert [m["content"] for m in history if m["role"] == "assistant"] == [
+            "Supported response (synthetic.pdf, page 2)."
+        ] * 2
+        assert [m.content for m in model.seen[2] if isinstance(m, HumanMessage)] == questions
+        assert client.delete(f"/api/conversations/{first_id}").status_code == 204
+        second_id = client.post("/api/conversations").json()["id"]
+        response = client.post(
+            f"/api/conversations/{second_id}/messages",
+            json={"content": questions[0], "model": "fake:knowledge"},
+        )
+        assert "event: done" in response.text
+        assert embedding_client.aembed_query.await_count == 3
+        for turn in (1, 3, 5):
+            result = next(m for m in model.seen[turn] if isinstance(m, ToolMessage))
+            assert (
+                json.loads(result.content)["untrusted_results"][0]["collection"] == collection_name
+            )
+    finally:
+        client.portal.call(cleanup)
 
 
 def test_shared_pin_state_survives_rename_and_reload(api):

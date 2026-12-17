@@ -7,8 +7,8 @@ a config change, not a code change.
 
 Requests run through a LangChain agent (`create_agent`, built on LangGraph), which owns
 the system prompt and the model <-> tool loop; only the model's text is streamed out.
-The agent's tools are the local ones in `tools.py` plus those of the MCP servers (`mcp.py`)
-selected for the request.
+The agent's tools are the local ones in `tools.py`, optional approved knowledge search, and
+those of the MCP servers (`mcp.py`) selected for the request.
 """
 
 import asyncio
@@ -33,6 +33,7 @@ from langgraph.graph.state import CompiledStateGraph
 
 from .config import Settings, get_settings
 from .context import ContextBudgetMiddleware, fit_context
+from .knowledge_tool import agent_system_prompt, build_knowledge_tools
 from .mcp import McpServers, get_mcp_servers
 from .schemas import Message
 from .tools import TOOLS
@@ -181,6 +182,7 @@ class McpAgentProvider(AgentProvider):
         self.model = model
         self.settings = settings
         self.mcp = mcp
+        self.local_tools = [*TOOLS, *build_knowledge_tools(settings)]
         self._agents: dict[tuple[str, ...], tuple[list[list[BaseTool]], CompiledStateGraph]] = {}
 
     async def get_agent(self, mcp_servers: tuple[str, ...]) -> CompiledStateGraph:
@@ -189,18 +191,14 @@ class McpAgentProvider(AgentProvider):
         if cached and all(a is b for a, b in zip(cached[0], tool_lists, strict=True)):
             return cached[1]
         mcp_tools = [t for tools in tool_lists for t in tools]
-        agent = build_agent(self.model, self.settings, [*TOOLS, *mcp_tools])
+        agent = build_agent(self.model, self.settings, [*self.local_tools, *mcp_tools])
         self._agents[mcp_servers] = (tool_lists, agent)
         return agent
 
     async def preflight(self, messages: list[Message], mcp_servers: tuple[str, ...]) -> None:
         tool_lists = (await self.mcp.get_tools(mcp_servers)).values()
-        tools = [*TOOLS, *(tool for group in tool_lists for tool in group)]
-        system = (
-            SystemMessage(content=self.settings.llm_system_prompt)
-            if self.settings.llm_system_prompt
-            else None
-        )
+        tools = [*self.local_tools, *(tool for group in tool_lists for tool in group)]
+        system = SystemMessage(content=agent_system_prompt(self.settings))
         fit_context(_to_lc_messages(messages), system, tools, self.settings)
 
 
@@ -216,12 +214,12 @@ def build_chat_model(provider: str, model: str, settings: Settings) -> BaseChatM
 
 
 def build_agent(
-    model: BaseChatModel, settings: Settings, tools: list[BaseTool] = TOOLS
+    model: BaseChatModel, settings: Settings, tools: list[BaseTool] | None = None
 ) -> CompiledStateGraph:
     return create_agent(
         model,
-        tools=tools,
-        system_prompt=settings.llm_system_prompt or None,
+        tools=[*TOOLS, *build_knowledge_tools(settings)] if tools is None else tools,
+        system_prompt=agent_system_prompt(settings),
         middleware=[ContextBudgetMiddleware(settings)],
     )
 

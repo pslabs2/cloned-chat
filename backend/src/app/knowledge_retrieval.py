@@ -31,6 +31,10 @@ class KnowledgeMatch:
     truncated: bool
 
 
+class KnowledgeAccessError(PermissionError):
+    """Knowledge retrieval is disabled or the requested collection is not approved."""
+
+
 async def retrieve_knowledge(
     session: AsyncSession,
     query: str,
@@ -57,7 +61,14 @@ async def retrieve_knowledge(
     ):
         raise ValueError("collections must contain nonempty names without NUL characters")
 
-    model_id = resolve_embedding_model(model, get_settings())
+    settings = get_settings()
+    if not settings.knowledge_retrieval_enabled or not settings.knowledge_collections:
+        raise KnowledgeAccessError("Knowledge retrieval is not enabled for this application")
+    approved = set(settings.knowledge_collections)
+    if collections is not None and not set(collections) <= approved:
+        raise KnowledgeAccessError("Requested knowledge collections are not approved")
+    selected_collections = list(collections) if collections is not None else sorted(approved)
+    model_id = resolve_embedding_model(model, settings)
     if model_id is None:
         raise ValueError("An embedding model is required for knowledge retrieval")
     metadata = EMBEDDING_MODEL_REGISTRY[model_id]
@@ -68,9 +79,8 @@ async def retrieve_knowledge(
     if not any(query_vector):
         raise EmbeddingError("Cannot search with a zero query embedding")
 
-    collection_filter = "AND c.name IN :collections" if collections is not None else ""
     statement = text(
-        f"""
+        """
         WITH candidates AS MATERIALIZED (
             SELECT c.name AS collection, d.id AS document_id, d.name AS document_name,
                    k.id AS chunk_id, k.ordinal, k.page_number, k.content, e.embedding
@@ -80,7 +90,7 @@ async def retrieve_knowledge(
             JOIN knowledge_collections c ON c.id = d.collection_id
             WHERE e.model = :model AND e.model_version = :model_version
               AND e.dimensions = :dimensions AND vector_norm(e.embedding) > 0
-              {collection_filter}
+              AND c.name IN :collections
         ),
         scored AS (
             SELECT *, greatest(-1.0, least(1.0, 1.0 - (embedding <=> CAST(:vector AS vector))))
@@ -102,10 +112,9 @@ async def retrieve_knowledge(
         "vector": _vector(query_vector),
         "min_similarity": min_similarity,
         "top_k": top_k,
+        "collections": selected_collections,
     }
-    if collections is not None:
-        statement = statement.bindparams(bindparam("collections", expanding=True))
-        parameters["collections"] = list(collections)
+    statement = statement.bindparams(bindparam("collections", expanding=True))
     rows = (await session.execute(statement, parameters)).mappings()
     matches = []
     remaining = max_context_chars
