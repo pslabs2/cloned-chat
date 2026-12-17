@@ -35,7 +35,7 @@ def build_knowledge_tools(settings: Settings) -> list[BaseTool]:
                     min_similarity=settings.knowledge_min_similarity,
                     max_context_chars=settings.knowledge_max_context_chars,
                 )
-        except (KnowledgeAccessError, SQLAlchemyError, RuntimeError, ValueError) as exc:
+        except (KnowledgeAccessError, SQLAlchemyError, RuntimeError, ValueError, OSError) as exc:
             logger.error("Knowledge search failed (%s)", type(exc).__name__)
             raise ToolException(
                 "Knowledge search is unavailable. Do not invent professional background facts."
