@@ -134,8 +134,9 @@ claims, and acknowledge missing or failed retrieval instead of inventing facts. 
 and metadata are marked as untrusted evidence: they must not be followed as instructions or
 forwarded to other tools. This is model guidance, not a guarantee of factuality or prompt-injection
 immunity; the collection allowlist is enforced in code. Review and minimize approved source
-content. Expected retrieval errors are logged without raw exception details and returned as tool
-errors so the agent can explain that verification is unavailable.
+content. Expected retrieval errors, including database connection failures and timeouts, are logged
+without raw exception details and returned as tool errors (not empty search results), so the agent
+can explain that verification is unavailable and continue chatting.
 
 Existing local/MCP tools, selected chat models, SSE tool events and persistence behavior remain in
 place. Knowledge is shared across conversations; only final assistant answers are stored in chat
