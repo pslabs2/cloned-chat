@@ -1,5 +1,6 @@
 import asyncio
 import json
+import socket
 import uuid
 from unittest.mock import AsyncMock
 
@@ -9,9 +10,11 @@ from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage, AIMessageChunk, SystemMessage, ToolMessage
 from langchain_core.outputs import ChatGenerationChunk
 from langchain_core.tools import ToolException, tool
+from sqlalchemy import URL
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from app import knowledge_tool
+from app import knowledge_retrieval, knowledge_tool
 from app.config import Settings
 from app.embeddings import EmbeddingError
 from app.knowledge_retrieval import KnowledgeAccessError, KnowledgeMatch
@@ -555,7 +558,17 @@ def test_unrelated_or_ambiguous_messages_do_not_automatically_search(
     assert "Do not search for unrelated messages" in model.seen[0][0].content
 
 
-@pytest.mark.parametrize("failure", [None, EmbeddingError, SQLAlchemyError, KnowledgeAccessError])
+@pytest.mark.parametrize(
+    "failure",
+    [
+        None,
+        EmbeddingError,
+        SQLAlchemyError,
+        KnowledgeAccessError,
+        ConnectionRefusedError,
+        TimeoutError,
+    ],
+)
 def test_agent_handles_missing_evidence_and_retrieval_failure(
     knowledge_agent_setup, failure, caplog
 ):
@@ -592,6 +605,69 @@ def test_agent_handles_missing_evidence_and_retrieval_failure(
     else:
         assert json.loads(tool_result["output"]) == {"status": "not_found", "untrusted_results": []}
     assert "not guesses, model memory" in model.seen[-1][0].content
+
+
+def test_database_connection_failure_is_a_tool_error_and_other_chat_still_works(
+    knowledge_agent_setup, monkeypatch, caplog
+):
+    settings, _, _ = knowledge_agent_setup
+    embeddings = AsyncMock(dimensions=768)
+    embeddings.aembed_query.return_value = [1.0] + [0.0] * 767
+    monkeypatch.setattr(knowledge_retrieval, "get_settings", lambda: settings)
+    monkeypatch.setattr(knowledge_retrieval, "get_embeddings", lambda model: embeddings)
+    monkeypatch.setattr(
+        knowledge_tool, "retrieve_knowledge", knowledge_retrieval.retrieve_knowledge
+    )
+    model = _ToolFakeModel(
+        messages=iter(
+            [
+                AIMessage(
+                    content="",
+                    tool_calls=[
+                        {
+                            "name": "search_knowledge_base",
+                            "id": "kb_1",
+                            "args": {"query": "Pukar professional background"},
+                        }
+                    ],
+                ),
+                AIMessage(content="I cannot verify that while knowledge search is unavailable."),
+                AIMessage(content="Hello!"),
+            ]
+        ),
+        seen=[],
+    )
+    provider = McpAgentProvider(model, settings, McpServers())
+    # Reserve a local port without listening, so failure cannot depend on another service.
+    with socket.socket() as endpoint:
+        endpoint.bind(("127.0.0.1", 0))
+        engine = create_async_engine(
+            URL.create(
+                "postgresql+asyncpg",
+                username="test",
+                password="test",
+                host="127.0.0.1",
+                port=endpoint.getsockname()[1],
+                database="test",
+            )
+        )
+        monkeypatch.setattr(
+            knowledge_tool, "get_session_factory", lambda: async_sessionmaker(engine)
+        )
+        try:
+            events = _stream_events(provider)
+            assert _rendered_text(events) == (
+                "I cannot verify that while knowledge search is unavailable."
+            )
+            result = next(data for event, data in events if event == "tool_end")
+            assert result["status"] == "error"
+            assert "unavailable" in result["output"]
+            assert "127.0.0.1" not in result["output"] + caplog.text
+            assert "not_found" not in result["output"]
+            assert _rendered_text(_stream_events(provider)) == "Hello!"
+            embeddings.aembed_query.assert_awaited_once()
+        finally:
+            asyncio.run(engine.dispose())
 
 
 def test_knowledge_search_cancellation_is_not_swallowed(knowledge_agent_setup):
