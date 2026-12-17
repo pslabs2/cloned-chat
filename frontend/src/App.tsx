@@ -33,6 +33,7 @@ export default function App() {
   const [sidebar, setSidebar] = useState(true)
   const { theme, setTheme } = useTheme()
   const locked = chat.isStreaming || chat.busy || chat.messages.some((m) => m.status === 'streaming')
+  const empty = !chat.conversationId && !chat.messages.length && !chat.isStreaming
 
   const newChat = () => { chat.reset(); mcp.reset() }
 
@@ -75,14 +76,14 @@ export default function App() {
             </Tooltip>
           </div>
         </header>
-        <main className={`main${!chat.conversationId && !chat.messages.length && !chat.isStreaming ? ' main-empty' : ''}`}>
-          <div className="conversation-scroll">
-            <MessageList messages={chat.messages} isStreaming={chat.isStreaming} onRetry={chat.retry} />
-          </div>
+        <main className={`main${empty ? ' main-empty' : ''}`}>
+          <MessageList key={chat.conversationId ?? 'new'} messages={chat.messages} conversationId={chat.conversationId} isStreaming={chat.isStreaming} onRetry={chat.retry} />
           <footer className="footer">
-            {chat.error && <div className="error">{chat.error}</div>}
+            {chat.error && <div className="error" role="alert">{chat.error}</div>}
             <Composer onSend={chat.send} onStop={chat.stop} isStreaming={chat.isStreaming}
               disabled={locked && !chat.isStreaming}
+              showSuggestions={empty}
+              clusterConfigured={mcp.servers.some((server) => server.id === 'kubernetes') && (mcp.enabled?.includes('kubernetes') ?? false)}
               modelLabel={models.find((model) => model.id === selected)?.name ?? (modelsError ? 'Unavailable' : undefined)}
               embeddingModelLabel={getEmbeddingStatus(
                 embeddingModels,

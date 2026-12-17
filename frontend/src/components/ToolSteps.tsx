@@ -9,14 +9,7 @@ const STATUS_LABEL: Record<ToolStatus, string> = {
   stopped: 'Stopped',
 }
 
-function formatArgs(args: Record<string, unknown>): string {
-  return Object.entries(args)
-    .map(([key, value]) => `${key}=${typeof value === 'string' ? value : JSON.stringify(value)}`)
-    .join(', ')
-}
-
 function ToolStep({ tool }: { tool: ToolCall }) {
-  const args = formatArgs(tool.args)
   return (
     <li className="tool-step" data-status={tool.status}>
       <div className="tool-call">
@@ -32,14 +25,7 @@ function ToolStep({ tool }: { tool: ToolCall }) {
           </span>
         )}
         <code className="tool-name">{tool.name}</code>
-        {args && <code className="tool-args" title={args}>{args}</code>}
       </div>
-      {tool.output !== undefined && (
-        <details className="tool-output">
-          <summary>Show output</summary>
-          <pre>{tool.output || '(empty)'}</pre>
-        </details>
-      )}
     </li>
   )
 }
