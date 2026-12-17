@@ -255,6 +255,28 @@ def test_cli_with_ollama_client(monkeypatch, tmp_path):
         assert requests[0][1]["input"] == ["a short document"]
         assert cli("ingest", str(pdf), "--collection", collection).stdout.strip() == "unchanged"
         assert len(requests) == 1
+        matches = json.loads(
+            cli(
+                "search",
+                "what is this?",
+                "--collection",
+                collection,
+                "--top-k",
+                "2",
+                "--min-similarity",
+                "0.5",
+                "--max-context-chars",
+                "7",
+            ).stdout
+        )
+        assert len(matches) == 1
+        assert matches[0]["collection"] == collection
+        assert matches[0]["document_name"] == pdf.name
+        assert matches[0]["page_number"] == 1
+        assert matches[0]["content"] == "a short"
+        assert matches[0]["truncated"] is True
+        assert matches[0]["similarity"] == pytest.approx(1.0)
+        assert requests[1][1]["input"] == ["what is this?"]
         assert (
             cli("delete", "--collection", collection, "--name", pdf.name).stdout.strip()
             == "deleted"
