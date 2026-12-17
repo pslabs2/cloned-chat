@@ -21,7 +21,7 @@ class Settings(BaseSettings):
     # Credentials and endpoints come from each provider's own env vars (GOOGLE_API_KEY, ...).
     llm_models: Annotated[list[str], NoDecode] = ["echo"]
     llm_temperature: float = 0.7
-    # System prompt the agent prepends to every conversation; empty disables it.
+    # Custom system prompt; knowledge grounding instructions are added separately.
     llm_system_prompt: str = "You are a very sarcastic but helpful assistant."
 
     # Independent of the conversational models; only initialized when embeddings are used.
@@ -33,6 +33,11 @@ class Settings(BaseSettings):
     ]
     embedding_dimensions: int = Field(default=768, gt=0)
     embedding_ollama_url: str = Field(default="http://localhost:11434", min_length=1)
+    knowledge_retrieval_enabled: bool = False
+    knowledge_collections: Annotated[list[str], NoDecode] = []
+    knowledge_top_k: int = Field(default=5, gt=0)
+    knowledge_min_similarity: float = Field(default=0.5, ge=-1, le=1, allow_inf_nan=False)
+    knowledge_max_context_chars: int = Field(default=4000, gt=0)
     history_recent_messages: int = Field(default=20, ge=0)
     history_retrieved_messages: int = Field(default=5, ge=0)
     context_window_characters: int = Field(default=40000, gt=0)
@@ -96,6 +101,22 @@ class Settings(BaseSettings):
             raise ValueError("at least one embedding model is required")
         if len(set(v)) != len(v):
             raise ValueError("embedding model ids must be unique")
+        return v
+
+    @field_validator("knowledge_collections", mode="before")
+    @classmethod
+    def split_knowledge_collections(cls, v: object) -> object:
+        if isinstance(v, str):
+            return [name.strip() for name in v.split(",") if name.strip()]
+        return v
+
+    @field_validator("knowledge_collections")
+    @classmethod
+    def check_knowledge_collections(cls, v: list[str]) -> list[str]:
+        if any(not name.strip() or "\x00" in name for name in v):
+            raise ValueError("knowledge collections must be nonempty names without NUL characters")
+        if len(set(v)) != len(v):
+            raise ValueError("knowledge collections must be unique")
         return v
 
 

@@ -224,6 +224,8 @@ def test_cli_with_ollama_client(monkeypatch, tmp_path):
     monkeypatch.setenv("EMBEDDING_MODEL", "embeddinggemma")
     monkeypatch.setenv("EMBEDDING_MODELS", "embeddinggemma,qwen3-embedding:0.6b")
     monkeypatch.setenv("EMBEDDING_DIMENSIONS", "768")
+    monkeypatch.setenv("KNOWLEDGE_RETRIEVAL_ENABLED", "true")
+    monkeypatch.setenv("KNOWLEDGE_COLLECTIONS", collection)
     pdf = tmp_path / "example.pdf"
     pdf.write_bytes(make_pdf("a short document"))
     cwd = Path(__file__).parents[1]
