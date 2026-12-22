@@ -47,7 +47,7 @@ test('renders assistant Markdown safely while streaming and in saved conversatio
     assert.match(markup, /<li>item<\/li>/)
     assert.match(markup, /<table>/)
     assert.match(markup, /<pre><code class="language-js">const x = 1/)
-    assert.doesNotMatch(markup, /<script>|<img|href="javascript:/)
+    assert.doesNotMatch(markup, /<script>|<img|href="javascript:/i)
     assert.match(markup, /remote/)
     assert.equal(markup.includes('class="cursor"'), isStreaming)
   }
