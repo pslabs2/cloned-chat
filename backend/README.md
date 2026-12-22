@@ -303,7 +303,7 @@ If retrieval fails, the recent history is used and the error is logged. Configur
 with `HISTORY_RECENT_MESSAGES` and `HISTORY_RETRIEVED_MESSAGES`.
 
 The agent applies a conservative character budget before each model call, including calls after
-tools run. `CONTEXT_WINDOW_CHARACTERS` defaults to 40000, with 8000 reserved for output and
+tools run. `CONTEXT_WINDOW_CHARACTERS` defaults to 120000, with 8000 reserved for output and
 4000 for future tool results (`CONTEXT_OUTPUT_RESERVE_CHARACTERS` and
 `CONTEXT_TOOL_RESERVE_CHARACTERS`). System instructions, tool definitions and results, and the
 current user message are retained; optional older context is removed first. If required context

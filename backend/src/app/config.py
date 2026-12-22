@@ -40,7 +40,7 @@ class Settings(BaseSettings):
     knowledge_max_context_chars: int = Field(default=4000, gt=0)
     history_recent_messages: int = Field(default=20, ge=0)
     history_retrieved_messages: int = Field(default=5, ge=0)
-    context_window_characters: int = Field(default=40000, gt=0)
+    context_window_characters: int = Field(default=120000, gt=0)
     context_output_reserve_characters: int = Field(default=8000, ge=0)
     context_tool_reserve_characters: int = Field(default=4000, ge=0)
 
