@@ -45,6 +45,10 @@ that retrieval is active. The Disabled option is shown when the backend exposes
 embedding metadata and sends `embedding_model: "none"`. Enter sends, Shift+Enter
 inserts a newline, and speech transcription appends to the current draft.
 
+Assistant responses render Markdown, including code blocks, lists and tables, while streaming
+and in saved conversations. Raw HTML is not executed, and Markdown images show their alt text
+instead of loading external content. User messages remain plain text.
+
 ## Conversation sidebar
 
 Conversation history is shared by all clients. Pinned conversations appear first;

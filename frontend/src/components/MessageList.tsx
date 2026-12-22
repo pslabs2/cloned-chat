@@ -1,4 +1,6 @@
 import { useEffect, useRef } from 'react'
+import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
 import type { Message } from '../lib/api'
 import { ToolSteps } from './ToolSteps'
 import { Button } from './ui'
@@ -34,7 +36,13 @@ export function MessageList({ messages, isStreaming, onRetry }: Props) {
           <div key={m.id} className={`message ${m.role}`}>
             <div className="bubble">
               {m.tools && m.tools.length > 0 && <ToolSteps tools={m.tools} streaming={streaming} />}
-              {m.content}
+              {m.role === 'assistant' ? (
+                <div className="markdown">
+                  <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ img: ({ alt }) => <>{alt}</> }}>
+                    {m.content}
+                  </ReactMarkdown>
+                </div>
+              ) : m.content}
               {streaming && <span className="cursor" aria-hidden />}
               {!streaming && m.role === 'assistant' && m.status !== 'completed' && m.status && (
                 <div className="message-status">
