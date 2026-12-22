@@ -28,6 +28,31 @@ test('renders the Pukar Labs identity, welcome, and About build fields', async (
   assert.match(about, /Loading…/)
 })
 
+test('renders assistant Markdown safely while streaming and in saved conversations', async (t) => {
+  const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' })
+  t.after(() => server.close())
+  const { MessageList } = await server.ssrLoadModule('/src/components/MessageList.tsx')
+  const content = '**bold**\n\n- item\n\n| A | B |\n| - | - |\n| 1 | 2 |\n\n```js\nconst x = 1\n```\n\n<script>alert(1)</script>\n\n![remote](https://example.com/image.png)\n\n[bad](javascript:alert(1))'
+  for (const isStreaming of [true, false]) {
+    const markup = renderToStaticMarkup(createElement(MessageList, {
+      messages: [
+        { id: 'user', role: 'user', content: '**plain**' },
+        { id: 'assistant', role: 'assistant', content, status: isStreaming ? 'streaming' : 'completed' },
+      ],
+      isStreaming,
+      onRetry: () => {},
+    }))
+    assert.match(markup, /\*\*plain\*\*/)
+    assert.match(markup, /<strong>bold<\/strong>/)
+    assert.match(markup, /<li>item<\/li>/)
+    assert.match(markup, /<table>/)
+    assert.match(markup, /<pre><code class="language-js">const x = 1/)
+    assert.doesNotMatch(markup, /<script>|<img|href="javascript:/)
+    assert.match(markup, /remote/)
+    assert.equal(markup.includes('class="cursor"'), isStreaming)
+  }
+})
+
 test('composer selectors render current integration count and model trigger', async (t) => {
   const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' })
   t.after(() => server.close())
