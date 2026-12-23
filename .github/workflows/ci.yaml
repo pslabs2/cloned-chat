@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   backend:
-    uses: pslabs2/workflows/.github/workflows/ci-python.yaml@6fe2d75aac70cad5b519ce6ebdc716c80c247b22
+    uses: pslabs2/workflows/.github/workflows/ci-python.yaml@c6052661d3876df1d021ff9e89bafd391a0b6702
     with:
       working-directory: backend
       python-version-file: backend/.python-version
