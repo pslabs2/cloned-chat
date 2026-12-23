@@ -5,16 +5,20 @@ on:
   push:
     branches: [main]
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
 jobs:
   backend:
-    uses: pslabs2/workflows/.github/workflows/ci-python.yaml@main
+    uses: pslabs2/workflows/.github/workflows/ci-python.yaml@6fe2d75aac70cad5b519ce6ebdc716c80c247b22
     with:
       working-directory: backend
       python-version-file: backend/.python-version
-      install-command: pip install -e . --group dev
+      dependency-manager: uv
 
   frontend:
     uses: pslabs2/workflows/.github/workflows/ci-node.yaml@main

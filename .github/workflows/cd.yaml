@@ -6,6 +6,10 @@ on:
     branches: [main]
     tags: ["v*"]
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -23,6 +27,7 @@ jobs:
       python-version-file: .python-version
       image-name: ${{ github.event.repository.name }}-backend
       build-args: GIT_SHA=${{ github.sha }}
+      platforms: ${{ github.event_name == 'pull_request' && 'linux/amd64' || 'linux/amd64,linux/arm64' }}
 
   frontend:
     uses: pslabs2/workflows/.github/workflows/cd-node.yaml@main
@@ -37,6 +42,7 @@ jobs:
       node-version: "22"
       image-name: ${{ github.event.repository.name }}-frontend
       build-args: GIT_SHA=${{ github.sha }}
+      platforms: ${{ github.event_name == 'pull_request' && 'linux/amd64' || 'linux/amd64,linux/arm64' }}
 
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
