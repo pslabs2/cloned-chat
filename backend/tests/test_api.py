@@ -82,6 +82,27 @@ def test_chat_streams_tokens() -> None:
     assert res.text.rstrip().endswith("event: done\ndata: {}")
 
 
+def test_guest_chat_remains_available_but_copilot_requires_a_linked_user() -> None:
+    denied = client.post(
+        "/api/chat",
+        json={
+            "messages": [{"role": "user", "content": "hi"}],
+            "model": "github_copilot:gpt-5",
+        },
+    )
+    assert denied.status_code == 401
+    assert (
+        client.post("/api/chat", json={"messages": [{"role": "user", "content": "hi"}]}).status_code
+        == 200
+    )
+
+
+def test_auth_endpoint_never_returns_credentials_to_guests() -> None:
+    response = client.get("/api/auth/me")
+    assert response.status_code == 200
+    assert response.json() == {"user": None, "github": None}
+
+
 def test_chat_rejects_empty_messages() -> None:
     assert client.post("/api/chat", json={"messages": []}).status_code == 422
 

@@ -54,10 +54,12 @@ the images just published, and Argo CD rolls them out.
 Both need the `INFRA_APP_CLIENT_ID` variable and `INFRA_APP_PRIVATE_KEY` secret (a GitHub App
 with contents write on infra), or an `INFRA_TOKEN` secret.
 
-**Access control:** the application has no authentication or per-user isolation. Every caller
-with API access can read, modify, and delete every conversation. Protect the entire application,
-including API and WebSocket routes, with Cloudflare Zero Trust Access and prevent bypass via
-direct origin access before deploying. CORS is not authentication.
+**Access control:** Google and GitHub OAuth provide user sessions and private conversation
+ownership. Guest chat remains available without signing in; guest conversations are separate from
+signed-in users and remain accessible to other guests. Copilot models are only offered to signed-in
+users whose linked GitHub authorization has Copilot model access. The API and transcription routes
+remain publicly reachable for guest use; use Cloudflare Zero Trust Access if deployment policy
+requires restricting the app, and prevent direct-origin bypass. CORS is not authentication.
 
 The companion infra configuration provisions one internal-only PostgreSQL instance and a 10 GiB
 `local-path` PVC. Before enabling it, create a `cloned-chat-db` Secret in namespace `cloned-chat`
@@ -70,3 +72,17 @@ Create the secret before syncing the infra changes; the backend also requires it
 runs migrations at startup, serialized by a PostgreSQL advisory lock. Deploy the application image
 after PostgreSQL is ready. The PVC survives pod restarts but is not a backup; local-path storage
 does not protect against node/disk loss. Arrange independent backups before relying on the data.
+
+OAuth deployments also need a `cloned-chat-auth` Secret in the same namespace containing
+`GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GITHUB_OAUTH_CLIENT_ID`,
+`GITHUB_OAUTH_CLIENT_SECRET`, and `GITHUB_TOKEN_ENCRYPTION_KEY`. Set
+`OAUTH_REDIRECT_BASE_URL` to the backend's public origin, `AUTH_FRONTEND_URL` to the frontend
+origin, and `AUTH_COOKIE_SECURE=true` in the backend environment. Register
+`https://<backend-host>/api/auth/google/callback` and
+`https://<backend-host>/api/auth/github/callback` as the respective provider callback URLs.
+The cloned-chat `deploy/values.yaml` now references this Secret; copy that `envFrom` entry into
+`apps/cloned-chat/values.yaml` in `pslabs2/infra` after onboarding, and create the Secret outside
+Git before syncing. Keep the Fernet encryption key stable and back it up separately: rotating it
+without re-encrypting the database makes stored GitHub credentials unreadable. The Copilot SDK
+downloads its signed runtime from GitHub Releases on first use, so allow backend egress to GitHub
+Releases and provide writable `/tmp` storage in read-only containers.

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { fetchModels, type EmbeddingModelInfo, type ModelInfo } from './api'
 import { DISABLED_EMBEDDING_MODEL, resolveEmbeddingPreference } from './embedding-models'
 
@@ -16,6 +16,7 @@ function readStored(key: string): string | null {
 /** The server's selectable models and the user's choice, remembered across visits. */
 export function useModels() {
   const [models, setModels] = useState<ModelInfo[]>([])
+  const modelsRef = useRef<ModelInfo[]>([])
   const [selected, setSelected] = useState<string | undefined>()
   const [embeddingModels, setEmbeddingModels] = useState<EmbeddingModelInfo[]>([])
   const [embeddingModel, setEmbeddingModel] = useState<string | undefined>()
@@ -24,47 +25,67 @@ export function useModels() {
   const [unavailableEmbeddingModel, setUnavailableEmbeddingModel] = useState<string | null>(null)
   const [supportsDisabledEmbedding, setSupportsDisabledEmbedding] = useState(false)
 
+  const refresh = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const response = await fetchModels(signal)
+      const {
+        models,
+        default: fallback,
+        embedding_models = [],
+        embedding_model_configs: configuredModels,
+        default_embedding_model,
+      } = response
+      modelsRef.current = models
+      setModels(models)
+      const stored = readStored(STORAGE_KEY)
+      setSelected(models.some((m) => m.id === stored) ? stored! : fallback)
+      const embeddingOptions = configuredModels ?? embedding_models.map((id) => ({
+        id, name: id, provider: 'unknown', available: null,
+      }))
+      const supportsDisabled = configuredModels !== undefined
+      const availableEmbeddingIds = embeddingOptions
+        .filter(({ available }) => available !== false)
+        .map(({ id }) => id)
+      if (supportsDisabled) availableEmbeddingIds.push(DISABLED_EMBEDDING_MODEL)
+      setEmbeddingModels(embeddingOptions)
+      setSupportsDisabledEmbedding(supportsDisabled)
+      const preference = resolveEmbeddingPreference(
+        readStored(EMBEDDING_STORAGE_KEY),
+        availableEmbeddingIds,
+        default_embedding_model,
+      )
+      setEmbeddingModel(preference.selected)
+      setUnavailableEmbeddingModel(preference.unavailable)
+      setModelsError(null)
+    } catch (error: unknown) {
+      if (signal?.aborted) return
+      const remaining = modelsRef.current.filter((model) => model.provider !== 'github_copilot')
+      modelsRef.current = remaining
+      setModels(remaining)
+      setSelected((current) => current?.startsWith('github_copilot:')
+        ? remaining[0]?.id
+        : current)
+      setModelsError(error instanceof Error ? error.message : 'Could not load models')
+      throw error
+    } finally {
+      if (!signal?.aborted) setEmbeddingLoading(false)
+    }
+  }, [])
+
+  const clearCopilotModels = useCallback(() => {
+    const remaining = modelsRef.current.filter((model) => model.provider !== 'github_copilot')
+    modelsRef.current = remaining
+    setModels(remaining)
+    setSelected((current) => current?.startsWith('github_copilot:')
+      ? remaining[0]?.id
+      : current)
+  }, [])
+
   useEffect(() => {
     const controller = new AbortController()
-    fetchModels(controller.signal)
-      .then((response) => {
-        const {
-          models,
-          default: fallback,
-          embedding_models = [],
-          embedding_model_configs: configuredModels,
-          default_embedding_model,
-        } = response
-        setModels(models)
-        // A remembered model may no longer be offered; fall back to the server default.
-        const stored = readStored(STORAGE_KEY)
-        setSelected(models.some((m) => m.id === stored) ? stored! : fallback)
-        const embeddingOptions = configuredModels ?? embedding_models.map((id) => ({
-          id, name: id, provider: 'unknown', available: null,
-        }))
-        const supportsDisabled = configuredModels !== undefined
-        const availableEmbeddingIds = embeddingOptions
-          .filter(({ available }) => available !== false)
-          .map(({ id }) => id)
-        if (supportsDisabled) availableEmbeddingIds.push(DISABLED_EMBEDDING_MODEL)
-        setEmbeddingModels(embeddingOptions)
-        setSupportsDisabledEmbedding(supportsDisabled)
-        const preference = resolveEmbeddingPreference(
-          readStored(EMBEDDING_STORAGE_KEY),
-          availableEmbeddingIds,
-          default_embedding_model,
-        )
-        setEmbeddingModel(preference.selected)
-        setUnavailableEmbeddingModel(preference.unavailable)
-        setEmbeddingLoading(false)
-      })
-      .catch((error: unknown) => {
-        if (controller.signal.aborted) return
-        setModelsError(error instanceof Error ? error.message : 'Could not load models')
-        setEmbeddingLoading(false)
-      })
+    void refresh(controller.signal).catch(() => {})
     return () => controller.abort()
-  }, [])
+  }, [refresh])
 
   const select = useCallback((id: string) => {
     setSelected(id)
@@ -96,5 +117,7 @@ export function useModels() {
     modelsError,
     unavailableEmbeddingModel,
     supportsDisabledEmbedding,
+    refresh,
+    clearCopilotModels,
   }
 }

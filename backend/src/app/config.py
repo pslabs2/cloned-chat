@@ -15,6 +15,14 @@ class Settings(BaseSettings):
     database_url: SecretStr = SecretStr("")
     database_pool_size: int = 5
     database_max_overflow: int = 10
+    google_oauth_client_id: str = ""
+    google_oauth_client_secret: SecretStr | None = None
+    github_oauth_client_id: str = ""
+    github_oauth_client_secret: SecretStr | None = None
+    oauth_redirect_base_url: str = "http://localhost:8000"
+    auth_frontend_url: str = "http://localhost:5173"
+    auth_cookie_secure: bool = True
+    github_token_encryption_key: SecretStr = SecretStr("")
 
     # Models users can choose from, as comma-separated `provider:model` ids; the first is the
     # default. Providers: "echo" (offline), "openai", "anthropic", "google_genai", "ollama", ...
@@ -118,6 +126,11 @@ class Settings(BaseSettings):
         if len(set(v)) != len(v):
             raise ValueError("knowledge collections must be unique")
         return v
+
+    @field_validator("oauth_redirect_base_url")
+    @classmethod
+    def strip_redirect_base_url(cls, value: str) -> str:
+        return value.rstrip("/")
 
 
 @lru_cache
