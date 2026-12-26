@@ -203,6 +203,7 @@ async def _exchange_code(provider: Provider, code: str, settings: Settings) -> d
                 "client_secret": client_secret,
                 "code": code,
                 "redirect_uri": _callback_url(provider, settings),
+                **({"grant_type": "authorization_code"} if provider == "google" else {}),
             },
         )
     if response.is_error:
