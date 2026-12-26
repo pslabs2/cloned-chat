@@ -63,6 +63,7 @@ export default function App() {
             </details>
           </div>
         </details>
+        <a className="privacy-link" href="/privacy">Privacy Policy</a>
       </ConversationSidebar>
       <div className="app">
         <header className="header">
