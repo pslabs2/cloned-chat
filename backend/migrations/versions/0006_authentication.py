@@ -77,6 +77,13 @@ def upgrade():
 
 
 def downgrade():
+    if op.get_bind().execute(
+        sa.text("SELECT EXISTS (SELECT 1 FROM conversations WHERE owner_id IS NOT NULL)")
+    ).scalar():
+        raise RuntimeError(
+            "Cannot downgrade while user-owned conversations remain; "
+            "archive or remove them first."
+        )
     op.drop_index("ix_conversations_owner_id", table_name="conversations")
     op.drop_column("conversations", "owner_id")
     op.drop_table("github_credentials")
