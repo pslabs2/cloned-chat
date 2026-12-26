@@ -241,7 +241,8 @@ class CopilotProvider:
                                 yield ToolEnd(
                                     data.tool_call_id,
                                     "success" if data.success else "error",
-                                    str(result or (data.error.message if data.error else ""))[:4000],
+                                    str(result or (data.error.message if data.error else "")
+                                    )[:4000],
                                 )
                         await request
                     finally:
