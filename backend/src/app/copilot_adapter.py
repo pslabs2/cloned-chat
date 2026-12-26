@@ -238,11 +238,11 @@ class CopilotProvider:
                                 )
                             elif isinstance(data, ToolExecutionCompleteData):
                                 result = data.result.content if data.result else ""
+                                error = data.error.message if data.error else ""
                                 yield ToolEnd(
                                     data.tool_call_id,
                                     "success" if data.success else "error",
-                                    str(result or (data.error.message if data.error else "")
-                                    )[:4000],
+                                    str(result or error)[:4000],
                                 )
                         await request
                     finally:
