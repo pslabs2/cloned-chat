@@ -108,6 +108,45 @@ def test_chat_rejects_a_stale_expected_identity() -> None:
     assert response.json()["detail"]["code"] == "AUTH_STATE_CHANGED"
 
 
+def test_google_oauth_code_exchange_includes_authorization_grant_type(monkeypatch) -> None:
+    from app import auth
+
+    settings = Settings(
+        google_oauth_client_id="client-id",
+        google_oauth_client_secret="client-secret",
+        oauth_redirect_base_url="https://chat.example.test",
+    )
+    requests = []
+
+    class Response:
+        is_error = False
+        status_code = 200
+
+        def json(self):
+            return {"access_token": "token"}
+
+    class Client:
+        def __init__(self, timeout):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_):
+            return None
+
+        async def post(self, url, *, headers, data):
+            requests.append((url, headers, data))
+            return Response()
+
+    monkeypatch.setattr(auth.httpx, "AsyncClient", Client)
+    assert asyncio.run(auth._exchange_code("google", "auth-code", settings)) == {
+        "access_token": "token"
+    }
+    assert requests[0][2]["grant_type"] == "authorization_code"
+    assert requests[0][2]["redirect_uri"] == ("https://chat.example.test/api/auth/google/callback")
+
+
 def test_auth_endpoint_never_returns_credentials_to_guests() -> None:
     response = client.get("/api/auth/me")
     assert response.status_code == 200

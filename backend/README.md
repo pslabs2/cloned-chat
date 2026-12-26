@@ -31,15 +31,19 @@ Configure these backend environment variables:
 | --- | --- |
 | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | Google OAuth web client |
 | `GITHUB_OAUTH_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_SECRET` | GitHub OAuth App |
-| `OAUTH_REDIRECT_BASE_URL` | Public backend origin used to construct provider callbacks |
-| `AUTH_FRONTEND_URL` | Frontend origin to return to after OAuth |
+| `OAUTH_REDIRECT_BASE_URL` | Browser-visible frontend/API-proxy origin used for provider callbacks |
+| `AUTH_FRONTEND_URL` | Frontend origin to return to after OAuth; use the same host as the API proxy |
 | `AUTH_COOKIE_SECURE` | Set `true` behind HTTPS; use `false` only for local HTTP development |
 | `GITHUB_TOKEN_ENCRYPTION_KEY` | Fernet key encrypting GitHub access/refresh tokens in the database |
 
 Generate the encryption key with
 `uv run python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`.
 Store it as a secret, never in source control, and keep it stable across deployments and backups.
-Google needs the `openid email profile` scopes; GitHub needs `read:user user:email`. Register
+Google needs the `openid email profile` scopes; GitHub needs `read:user user:email`. The browser
+starts OAuth through the frontend host, which sets a host-only flow cookie. Route the callback
+through that same host and proxy `/api/*` to the backend; do not use a distinct backend hostname
+for `OAUTH_REDIRECT_BASE_URL`. The development Vite server already proxies `/api` to port 8000.
+Register
 `{OAUTH_REDIRECT_BASE_URL}/api/auth/google/callback` and
 `{OAUTH_REDIRECT_BASE_URL}/api/auth/github/callback` as callback URLs in the respective OAuth
 applications. GitHub OAuth credentials are only used on the backend; the frontend receives no

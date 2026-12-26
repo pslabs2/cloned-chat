@@ -76,10 +76,13 @@ does not protect against node/disk loss. Arrange independent backups before rely
 OAuth deployments also need a `cloned-chat-auth` Secret in the same namespace containing
 `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GITHUB_OAUTH_CLIENT_ID`,
 `GITHUB_OAUTH_CLIENT_SECRET`, and `GITHUB_TOKEN_ENCRYPTION_KEY`. Set
-`OAUTH_REDIRECT_BASE_URL` to the backend's public origin, `AUTH_FRONTEND_URL` to the frontend
-origin, and `AUTH_COOKIE_SECURE=true` in the backend environment. Register
-`https://<backend-host>/api/auth/google/callback` and
-`https://<backend-host>/api/auth/github/callback` as the respective provider callback URLs.
+`OAUTH_REDIRECT_BASE_URL` and `AUTH_FRONTEND_URL` to the browser-visible frontend/API-proxy origin,
+and `AUTH_COOKIE_SECURE=true` in the backend environment. OAuth flow cookies are host-only, so
+route callback paths through that same public host and proxy `/api/*` to the backend. Register
+`https://<app-host>/api/auth/google/callback` and
+`https://<app-host>/api/auth/github/callback` as the respective provider callback URLs; using a
+separate backend hostname for callbacks will prevent OAuth state validation from receiving its
+cookie.
 The cloned-chat `deploy/values.yaml` now references this Secret; copy that `envFrom` entry into
 `apps/cloned-chat/values.yaml` in `pslabs2/infra` after onboarding, and create the Secret outside
 Git before syncing. Keep the Fernet encryption key stable and back it up separately: rotating it

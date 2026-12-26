@@ -195,16 +195,18 @@ async def _exchange_code(provider: Provider, code: str, settings: Settings) -> d
         url = "https://github.com/login/oauth/access_token"
         headers = {"Accept": "application/json"}
     async with httpx.AsyncClient(timeout=10) as client:
+        data = {
+            "client_id": client_id,
+            "client_secret": client_secret,
+            "code": code,
+            "redirect_uri": _callback_url(provider, settings),
+        }
+        if provider == "google":
+            data["grant_type"] = "authorization_code"
         response = await client.post(
             url,
             headers=headers,
-            data={
-                "client_id": client_id,
-                "client_secret": client_secret,
-                "code": code,
-                "redirect_uri": _callback_url(provider, settings),
-                **({"grant_type": "authorization_code"} if provider == "google" else {}),
-            },
+            data=data,
         )
     if response.is_error:
         logger.warning("%s OAuth code exchange failed with HTTP %s", provider, response.status_code)
