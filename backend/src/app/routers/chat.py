@@ -3,10 +3,15 @@ import logging
 from collections.abc import AsyncIterator
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import StreamingResponse
 
-from ..auth import AuthenticatedUser, get_github_access_token, get_optional_user
+from ..auth import (
+    AuthenticatedUser,
+    get_github_access_token,
+    get_optional_user,
+    require_expected_identity,
+)
 from ..config import get_settings
 from ..context import ContextBudgetExceeded
 from ..copilot_adapter import CopilotProvider, list_copilot_models
@@ -37,6 +42,7 @@ logger = logging.getLogger(__name__)
 Registry = Annotated[ModelRegistry, Depends(get_registry)]
 Mcp = Annotated[McpServers, Depends(get_mcp_servers)]
 CurrentUser = Annotated[AuthenticatedUser | None, Depends(get_optional_user)]
+ExpectedIdentity = Annotated[str, Header(alias="X-Expected-Identity", min_length=1)]
 
 
 async def resolve_chat_provider(
@@ -143,8 +149,13 @@ async def list_mcp_servers(mcp: Mcp) -> McpServerList:
 
 @router.post("/chat")
 async def chat(
-    req: ChatRequest, registry: Registry, mcp: Mcp, user: CurrentUser
+    req: ChatRequest,
+    registry: Registry,
+    mcp: Mcp,
+    user: CurrentUser,
+    expected_identity: ExpectedIdentity,
 ) -> StreamingResponse:
+    require_expected_identity(expected_identity, user)
     provider_error = None
     try:
         model_id, provider = await resolve_chat_provider(req.model, registry, mcp, user)

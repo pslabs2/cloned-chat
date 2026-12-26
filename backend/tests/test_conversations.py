@@ -54,6 +54,7 @@ def api(monkeypatch):
     app.dependency_overrides[get_registry] = lambda: ModelRegistry(["fake"], lambda _: provider)
     app.dependency_overrides[get_mcp_servers] = lambda: McpServers()
     with TestClient(app) as client:
+        client.headers["X-Expected-Identity"] = "guest"
         yield client, provider
 
         async def cleanup():
@@ -172,17 +173,22 @@ def test_conversations_are_isolated_between_users_and_guests(api):
 
     client.portal.call(seed_accounts)
     client.cookies.set(SESSION_COOKIE, first_token)
+    client.headers["X-Expected-Identity"] = str(first_user_id)
     first_conversation = client.post("/api/conversations").json()["id"]
     client.cookies.set(SESSION_COOKIE, second_token)
+    client.headers["X-Expected-Identity"] = str(second_user_id)
     second_conversation = client.post("/api/conversations").json()["id"]
     client.cookies.clear()
+    client.headers["X-Expected-Identity"] = "guest"
     guest_conversation = client.post("/api/conversations").json()["id"]
 
     client.cookies.set(SESSION_COOKIE, first_token)
+    client.headers["X-Expected-Identity"] = str(first_user_id)
     assert [item["id"] for item in client.get("/api/conversations").json()] == [first_conversation]
     assert client.get(f"/api/conversations/{second_conversation}").status_code == 404
     assert client.get(f"/api/conversations/{guest_conversation}").status_code == 404
     client.cookies.clear()
+    client.headers["X-Expected-Identity"] = "guest"
     assert [item["id"] for item in client.get("/api/conversations").json()] == [guest_conversation]
 
     async def remove_accounts():
@@ -193,6 +199,15 @@ def test_conversations_are_isolated_between_users_and_guests(api):
             await session.commit()
 
     client.portal.call(remove_accounts)
+
+
+def test_stale_signed_in_identity_cannot_create_guest_conversation(api):
+    client, _ = api
+    client.headers["X-Expected-Identity"] = str(uuid.uuid4())
+    response = client.post("/api/conversations")
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "AUTH_STATE_CHANGED"
+    assert client.get("/api/conversations").json() == []
 
 
 def test_authentication_downgrade_refuses_to_expose_owned_conversations(api):

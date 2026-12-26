@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Menu, Settings } from 'lucide-react'
 import { Composer } from './components/Composer'
 import { AccountMenu } from './components/AccountMenu'
@@ -7,7 +7,7 @@ import { EmbeddingModelPicker } from './components/EmbeddingModelPicker'
 import { MessageList } from './components/MessageList'
 import { ModelPicker } from './components/ModelPicker'
 import { ToolsMenu } from './components/ToolsMenu'
-import { Dropdown, IconButton, Tooltip } from './components/ui'
+import { Button, Dropdown, IconButton, Tooltip } from './components/ui'
 import { VersionInfo } from './components/VersionInfo'
 import { useChat } from './lib/useChat'
 import { useAuth } from './lib/useAuth'
@@ -34,10 +34,19 @@ export default function App() {
   } = useModels()
   const auth = useAuth(refreshModels, clearCopilotModels)
   const mcp = useMcpServers()
-  const chat = useChat(selected, mcp.enabled, embeddingModel)
+  const chat = useChat(selected, mcp.enabled, embeddingModel, auth.auth.user?.id ?? null)
   const [sidebar, setSidebar] = useState(true)
   const { theme, setTheme } = useTheme()
-  const locked = chat.isStreaming || chat.busy || chat.messages.some((m) => m.status === 'streaming')
+  const locked = auth.sessionExpired || chat.isStreaming || chat.busy || chat.messages.some((m) => m.status === 'streaming')
+  const clearPrivateChat = chat.clearPrivateState
+  const resetMcp = mcp.reset
+
+  useEffect(() => {
+    if (auth.sessionExpired) {
+      clearPrivateChat()
+      resetMcp()
+    }
+  }, [auth.sessionExpired, clearPrivateChat, resetMcp])
 
   const newChat = () => { chat.reset(); mcp.reset() }
 
@@ -91,6 +100,14 @@ export default function App() {
             </Tooltip>
           </div>
         </header>
+        {auth.sessionExpired && (
+          <div className="error" role="alert">
+            Your sign-in changed or expired. Private conversation state has been cleared.
+            <Button variant="ghost" onClick={() => void auth.logout()}>
+              Continue as guest
+            </Button>
+          </div>
+        )}
         <main className={`main${!chat.conversationId && !chat.messages.length && !chat.isStreaming ? ' main-empty' : ''}`}>
           <div className="conversation-scroll">
             <MessageList messages={chat.messages} isStreaming={chat.isStreaming} onRetry={chat.retry} />

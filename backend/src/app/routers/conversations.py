@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from typing import Annotated, Literal
 
 import anyio
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import select
@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import flag_modified
 
 from .. import conversations as service
-from ..auth import AuthenticatedUser, get_optional_user
+from ..auth import AuthenticatedUser, get_optional_user, require_expected_identity
 from ..config import get_settings
 from ..context import ContextBudgetExceeded
 from ..database import get_session
@@ -31,6 +31,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/conversations", tags=["conversations"])
 Session = Annotated[AsyncSession, Depends(get_session)]
 CurrentUser = Annotated[AuthenticatedUser | None, Depends(get_optional_user)]
+ExpectedIdentity = Annotated[str, Header(alias="X-Expected-Identity", min_length=1)]
 
 
 class ConversationOut(BaseModel):
@@ -98,7 +99,10 @@ class Generate(BaseModel):
 
 
 @router.post("", response_model=ConversationOut, status_code=201)
-async def create(session: Session, user: CurrentUser) -> Conversation:
+async def create(
+    session: Session, user: CurrentUser, expected_identity: ExpectedIdentity
+) -> Conversation:
+    require_expected_identity(expected_identity, user)
     conversation = Conversation(owner_id=user.id if user else None)
     session.add(conversation)
     await session.commit()
@@ -133,8 +137,13 @@ async def get(
 
 @router.patch("/{conversation_id}", response_model=ConversationOut)
 async def rename(
-    conversation_id: uuid.UUID, body: Rename, session: Session, user: CurrentUser
+    conversation_id: uuid.UUID,
+    body: Rename,
+    session: Session,
+    user: CurrentUser,
+    expected_identity: ExpectedIdentity,
 ) -> Conversation:
+    require_expected_identity(expected_identity, user)
     conversation = await service.get_conversation(
         session, conversation_id, user.id if user else None, lock=True
     )
@@ -153,7 +162,13 @@ async def rename(
 
 
 @router.delete("/{conversation_id}", status_code=204)
-async def delete(conversation_id: uuid.UUID, session: Session, user: CurrentUser) -> Response:
+async def delete(
+    conversation_id: uuid.UUID,
+    session: Session,
+    user: CurrentUser,
+    expected_identity: ExpectedIdentity,
+) -> Response:
+    require_expected_identity(expected_identity, user)
     await service.recover_stale(session)
     conversation = await service.get_conversation(
         session, conversation_id, user.id if user else None, lock=True
@@ -173,7 +188,9 @@ async def generate(
     registry: Registry,
     mcp: Mcp,
     user: CurrentUser,
+    expected_identity: ExpectedIdentity,
 ) -> StreamingResponse:
+    require_expected_identity(expected_identity, user)
     if body.retry == (body.content is not None):
         raise HTTPException(422, "Provide content or request a retry")
     provider_error = None

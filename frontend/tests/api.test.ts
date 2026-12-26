@@ -112,16 +112,19 @@ test('rejects a stream that ends without done', async () => {
 
 test('sends the selected embedding model on conversation requests', async () => {
   let body: Record<string, unknown> = {}
+  let headers: HeadersInit | undefined
   globalThis.fetch = async (_url, init) => {
     body = JSON.parse(String(init?.body))
+    headers = init?.headers
     return new Response('event: done\ndata: {}\n\n')
   }
   await streamChat([{ role: 'user', content: 'hi' }], {
-    conversationId: '1', embeddingModel: 'qwen3-embedding:0.6b',
+    conversationId: '1', embeddingModel: 'qwen3-embedding:0.6b', expectedIdentity: 'user-id',
   }, {
     onToken: () => {}, onRetract: () => {}, onToolStart: () => {}, onToolEnd: () => {},
   })
   assert.equal(body.embedding_model, 'qwen3-embedding:0.6b')
+  assert.equal(new Headers(headers).get('X-Expected-Identity'), 'user-id')
 })
 
 test('sends the chosen model and explicitly selected integrations', async () => {

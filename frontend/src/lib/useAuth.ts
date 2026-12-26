@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useState } from 'react'
-import { disconnectGitHub, fetchAuth, signOut, type AuthInfo } from './api'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  AUTH_STATE_CHANGED_EVENT, disconnectGitHub, fetchAuth, signOut, type AuthInfo,
+} from './api'
 
 const SIGN_IN_ERRORS: Record<string, string> = {
   account_exists: 'An account already uses this email. Sign in with that provider, then connect GitHub.',
@@ -11,7 +13,10 @@ export function useAuth(
   clearCopilotModels: () => void,
 ) {
   const [auth, setAuth] = useState<AuthInfo>({ user: null, github: null })
+  const authRef = useRef(auth)
+  const authCheckedRef = useRef(false)
   const [loading, setLoading] = useState(true)
+  const [sessionExpired, setSessionExpired] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(() => {
     const errorCode = new URLSearchParams(window.location.search).get('auth_error')
@@ -22,6 +27,15 @@ export function useAuth(
 
   const refresh = useCallback(async () => {
     const result = await fetchAuth()
+    const currentIdentity = authRef.current.user?.id ?? null
+    const nextIdentity = result.user?.id ?? null
+    if (authCheckedRef.current && currentIdentity !== nextIdentity) {
+      setSessionExpired(true)
+      clearCopilotModels()
+      return
+    }
+    authCheckedRef.current = true
+    authRef.current = result
     setAuth(result)
     if (!result.github?.connected) clearCopilotModels()
     await refreshModels()
@@ -35,15 +49,33 @@ export function useAuth(
       .finally(() => setLoading(false))
   }, [refresh])
 
+  useEffect(() => {
+    const revalidate = () => {
+      if (document.visibilityState === 'visible') {
+        void refresh().catch(() => setError('Account information could not be loaded.'))
+      }
+    }
+    window.addEventListener('focus', revalidate)
+    window.addEventListener(AUTH_STATE_CHANGED_EVENT, revalidate)
+    document.addEventListener('visibilitychange', revalidate)
+    return () => {
+      window.removeEventListener('focus', revalidate)
+      window.removeEventListener(AUTH_STATE_CHANGED_EVENT, revalidate)
+      document.removeEventListener('visibilitychange', revalidate)
+    }
+  }, [refresh])
+
   const disconnect = useCallback(async () => {
     setBusy(true)
     setError(null)
     try {
       await disconnectGitHub()
-      setAuth((current) => ({
-        ...current,
+      const updated = {
+        ...authRef.current,
         github: { connected: false, login: null, can_disconnect: false },
-      }))
+      }
+      authRef.current = updated
+      setAuth(updated)
       clearCopilotModels()
       await refreshModels()
     } catch (reason) {
@@ -69,6 +101,7 @@ export function useAuth(
   return {
     auth,
     loading,
+    sessionExpired,
     busy,
     error,
     signIn: (provider: 'google' | 'github') => {

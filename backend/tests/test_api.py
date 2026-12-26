@@ -55,6 +55,7 @@ def _use_echo() -> None:
 
 _use_echo()
 client = TestClient(app)
+client.headers["X-Expected-Identity"] = "guest"
 
 
 def test_health() -> None:
@@ -95,6 +96,16 @@ def test_guest_chat_remains_available_but_copilot_requires_a_linked_user() -> No
         client.post("/api/chat", json={"messages": [{"role": "user", "content": "hi"}]}).status_code
         == 200
     )
+
+
+def test_chat_rejects_a_stale_expected_identity() -> None:
+    response = client.post(
+        "/api/chat",
+        headers={"X-Expected-Identity": str(uuid.uuid4())},
+        json={"messages": [{"role": "user", "content": "hi"}]},
+    )
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "AUTH_STATE_CHANGED"
 
 
 def test_auth_endpoint_never_returns_credentials_to_guests() -> None:

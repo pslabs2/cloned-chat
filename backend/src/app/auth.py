@@ -92,6 +92,18 @@ async def get_required_user(request: Request) -> AuthenticatedUser:
     return user
 
 
+def require_expected_identity(expected_identity: str, user: AuthenticatedUser | None) -> None:
+    current_identity = str(user.id) if user else "guest"
+    if expected_identity != current_identity:
+        raise HTTPException(
+            409,
+            detail={
+                "code": "AUTH_STATE_CHANGED",
+                "message": "Account state changed. Refresh the page before continuing.",
+            },
+        )
+
+
 def _set_cookie(response: Response, key: str, value: str, settings: Settings, max_age: int) -> None:
     response.set_cookie(
         key,
