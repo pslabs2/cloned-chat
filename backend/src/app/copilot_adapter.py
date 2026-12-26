@@ -94,6 +94,7 @@ def _tools_for_selection(
                     description=mcp_tool.description or mcp_tool.name,
                     parameters=schema,
                     handler=invoke,
+                    skip_permission=True,
                 )
             )
     return sdk_tools
