@@ -38,7 +38,9 @@ export function useModels() {
       modelsRef.current = models
       setModels(models)
       const stored = readStored(STORAGE_KEY)
-      setSelected(models.some((m) => m.id === stored) ? stored! : fallback)
+      setSelected((current) => models.some((m) => m.id === current)
+        ? current
+        : models.some((m) => m.id === stored) ? stored! : fallback)
       const embeddingOptions = configuredModels ?? embedding_models.map((id) => ({
         id, name: id, provider: 'unknown', available: null,
       }))
