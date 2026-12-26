@@ -501,7 +501,9 @@ async def disconnect_github(
 async def get_github_access_token(
     session: AsyncSession, user_id: uuid.UUID, settings: Settings
 ) -> str | None:
-    credential = await session.get(GitHubCredential, user_id)
+    credential = await session.get(
+        GitHubCredential, user_id, with_for_update=True, populate_existing=True
+    )
     if credential is None:
         return None
     cipher = _cipher(settings)
