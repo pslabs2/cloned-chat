@@ -46,6 +46,10 @@ test('validates stored embedding choices and reports unavailable previous select
     selected: undefined,
     unavailable: null,
   })
+  assert.deepEqual(
+    resolveEmbeddingPreference(null, ['custom:embedding-v2', 'none'], 'custom:embedding-v2', 'none'),
+    { selected: 'none', unavailable: null },
+  )
 })
 
 test('status distinguishes disabled, loading, failure, and backend capabilities', () => {

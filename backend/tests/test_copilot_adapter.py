@@ -96,6 +96,7 @@ def test_stream_session_allowlists_only_custom_selected_tools(monkeypatch) -> No
     assert anyio.run(run) == []
     tools = captured["tools"]
     assert tools["definitions"]
+    assert all(tool.skip_permission for tool in tools["definitions"])
     assert tools["available_tools"] == [tool.name for tool in tools["definitions"]]
     assert captured["events"] == {"streaming": True}
     assert captured["skills"] == {"enabled": False}

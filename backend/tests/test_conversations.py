@@ -21,7 +21,7 @@ from app.database import get_session_factory
 from app.llm import McpAgentProvider, ModelRegistry, Retract, get_registry
 from app.main import app
 from app.mcp import McpServers, get_mcp_servers
-from app.models import AuthSession, Message, OAuthFlow, User
+from app.models import AuthSession, Conversation, Message, OAuthFlow, OAuthIdentity, User
 from app.routers.conversations import Generate, generate
 
 pytestmark = pytest.mark.skipif(
@@ -195,6 +195,44 @@ def test_conversations_are_isolated_between_users_and_guests(api):
     client.portal.call(remove_accounts)
 
 
+def test_authentication_downgrade_refuses_to_expose_owned_conversations(api):
+    client, _ = api
+    user_id = uuid.uuid4()
+    conversation_id = uuid.uuid4()
+
+    async def seed_private_history():
+        async with get_session_factory()() as session:
+            session.add(User(id=user_id, email=f"{user_id}@example.test", display_name="Private"))
+            await session.flush()
+            session.add(
+                Conversation(
+                    id=conversation_id,
+                    owner_id=user_id,
+                    title="Private conversation",
+                )
+            )
+            await session.commit()
+
+    client.portal.call(seed_private_history)
+    result = subprocess.run(
+        ["uv", "run", "alembic", "downgrade", "0005"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode != 0
+    assert "Cannot downgrade authentication while user-owned conversations exist" in result.stderr
+
+    async def verify_and_cleanup():
+        async with get_session_factory()() as session:
+            conversation = await session.get(Conversation, conversation_id)
+            assert conversation.owner_id == user_id
+            await session.execute(delete(User).where(User.id == user_id))
+            await session.commit()
+
+    client.portal.call(verify_and_cleanup)
+
+
 def test_github_sign_in_updates_existing_credential(api, monkeypatch):
     from app import auth
 
@@ -260,10 +298,43 @@ def test_github_sign_in_updates_existing_credential(api, monkeypatch):
         async with get_session_factory()() as session:
             credential = await session.get(auth.GitHubCredential, uuid.UUID(first_user))
             assert Fernet(key).decrypt(credential.access_token.encode()) == b"second"
-            await session.execute(delete(User).where(User.id == uuid.UUID(first_user)))
+            session.add(
+                OAuthIdentity(
+                    user_id=uuid.UUID(first_user),
+                    provider="google",
+                    subject="google-subject",
+                )
+            )
             await session.commit()
 
     client.portal.call(verify_and_cleanup)
+
+    class GitHubResponse:
+        is_error = False
+        status_code = 204
+
+    class GitHubClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def request(self, method, url, **kwargs):
+            assert method == "DELETE"
+            assert url == "https://api.github.com/applications/test-client/grant"
+            assert kwargs["json"] == {"access_token": "second"}
+            return GitHubResponse()
+
+    monkeypatch.setattr(auth.httpx, "AsyncClient", lambda **_kwargs: GitHubClient())
+    assert client.delete("/api/auth/github").status_code == 204
+
+    async def remove_user():
+        async with get_session_factory()() as session:
+            await session.execute(delete(User).where(User.id == uuid.UUID(first_user)))
+            await session.commit()
+
+    client.portal.call(remove_user)
 
 
 class KnowledgeModel(GenericFakeChatModel):

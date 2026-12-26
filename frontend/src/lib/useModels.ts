@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { fetchModels, type EmbeddingModelInfo, type ModelInfo } from './api'
 import { DISABLED_EMBEDDING_MODEL, resolveEmbeddingPreference } from './embedding-models'
+import { resolveModelSelection } from './model-selection'
 
 const STORAGE_KEY = 'chat.model'
 const EMBEDDING_STORAGE_KEY = 'chat.embeddingModel'
@@ -20,6 +21,7 @@ export function useModels() {
   const refreshGeneration = useRef(0)
   const [selected, setSelected] = useState<string | undefined>()
   const [embeddingModels, setEmbeddingModels] = useState<EmbeddingModelInfo[]>([])
+  const embeddingModelRef = useRef<string | undefined>(undefined)
   const [embeddingModel, setEmbeddingModel] = useState<string | undefined>()
   const [embeddingLoading, setEmbeddingLoading] = useState(true)
   const [modelsError, setModelsError] = useState<string | null>(null)
@@ -41,10 +43,9 @@ export function useModels() {
       } = response
       modelsRef.current = models
       setModels(models)
-      const stored = readStored(STORAGE_KEY)
-      setSelected((current) => models.some((m) => m.id === current)
-        ? current
-        : models.some((m) => m.id === stored) ? stored! : fallback)
+      setSelected((current) =>
+        resolveModelSelection(models, readStored(STORAGE_KEY), current, fallback),
+      )
       const embeddingOptions = configuredModels ?? embedding_models.map((id) => ({
         id, name: id, provider: 'unknown', available: null,
       }))
@@ -59,7 +60,9 @@ export function useModels() {
         readStored(EMBEDDING_STORAGE_KEY),
         availableEmbeddingIds,
         default_embedding_model,
+        embeddingModelRef.current,
       )
+      embeddingModelRef.current = preference.selected
       setEmbeddingModel(preference.selected)
       setUnavailableEmbeddingModel(preference.unavailable)
       setModelsError(null)
@@ -104,6 +107,7 @@ export function useModels() {
   }, [])
 
   const selectEmbedding = useCallback((id: string) => {
+    embeddingModelRef.current = id
     setEmbeddingModel(id)
     setUnavailableEmbeddingModel(null)
     try {

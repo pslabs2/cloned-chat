@@ -11,14 +11,13 @@ export function resolveEmbeddingPreference(
   stored: string | null,
   available: string[],
   fallback: string,
+  current?: string,
 ): EmbeddingPreference {
-  if (stored === DISABLED_EMBEDDING_MODEL && available.includes(DISABLED_EMBEDDING_MODEL)) {
-    return { selected: stored, unavailable: null }
-  }
+  if (current && available.includes(current)) return { selected: current, unavailable: null }
   if (stored && available.includes(stored)) return { selected: stored, unavailable: null }
   return {
     selected: available.includes(fallback) ? fallback : available[0],
-    unavailable: stored,
+    unavailable: stored ?? current ?? null,
   }
 }
 

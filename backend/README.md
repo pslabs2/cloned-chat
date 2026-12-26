@@ -60,6 +60,8 @@ onboarding, the infra repository's copy is authoritative. Set the public backend
 and secure cookies there as well. Run `uv run alembic upgrade head` before deploying; migration
 `0006` adds account/session/credential tables and nullable conversation ownership. OAuth is
 optional for local deployments and no Copilot subscription is required for Gemini or Ollama.
+Downgrading `0006` is blocked while user-owned conversations exist so retained private history
+cannot become guest-accessible.
 The SDK downloads its signed runtime on first use; allow backend egress to GitHub Releases and
 provide writable `/tmp` storage (configured by `COPILOT_CLI_EXTRACT_DIR`) in read-only containers.
 
