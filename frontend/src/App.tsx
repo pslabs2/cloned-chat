@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Menu, Settings } from 'lucide-react'
 import { Composer } from './components/Composer'
+import { AccountMenu } from './components/AccountMenu'
 import { ConversationSidebar } from './components/ConversationSidebar'
 import { EmbeddingModelPicker } from './components/EmbeddingModelPicker'
 import { MessageList } from './components/MessageList'
@@ -9,6 +10,7 @@ import { ToolsMenu } from './components/ToolsMenu'
 import { Dropdown, IconButton, Tooltip } from './components/ui'
 import { VersionInfo } from './components/VersionInfo'
 import { useChat } from './lib/useChat'
+import { useAuth } from './lib/useAuth'
 import { getEmbeddingStatus } from './lib/embedding-models'
 import { useMcpServers } from './lib/useMcpServers'
 import { useModels } from './lib/useModels'
@@ -27,7 +29,10 @@ export default function App() {
     modelsError,
     unavailableEmbeddingModel,
     supportsDisabledEmbedding,
+    refresh: refreshModels,
+    clearCopilotModels,
   } = useModels()
+  const auth = useAuth(refreshModels, clearCopilotModels)
   const mcp = useMcpServers()
   const chat = useChat(selected, mcp.enabled, embeddingModel)
   const [sidebar, setSidebar] = useState(true)
@@ -63,6 +68,17 @@ export default function App() {
             </details>
           </div>
         </details>
+        <AccountMenu
+          auth={auth.auth}
+          loading={auth.loading}
+          busy={auth.busy}
+          error={auth.error}
+          onSignIn={auth.signIn}
+          onConnectGitHub={auth.connectGitHub}
+          onDisconnectGitHub={() => void auth.disconnect()}
+          onSignOut={() => void auth.logout()}
+          onClearError={auth.clearError}
+        />
       </ConversationSidebar>
       <div className="app">
         <header className="header">
@@ -93,7 +109,8 @@ export default function App() {
               tools={<ToolsMenu servers={mcp.servers} enabled={mcp.enabled ?? []}
                 onToggle={mcp.toggle} onOpen={mcp.refresh} />}
               model={<ModelPicker models={models} selected={selected} onSelect={select}
-                loading={models.length === 0 && !modelsError} error={modelsError} />}
+                loading={models.length === 0 && !modelsError} error={modelsError}
+                onOpen={() => { void refreshModels().catch(() => {}) }} />}
               embeddingModel={<EmbeddingModelPicker
                 models={embeddingModels}
                 selected={embeddingModel}

@@ -4,8 +4,10 @@ import subprocess
 import uuid
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, create_autospec
+from urllib.parse import parse_qs, urlparse
 
 import pytest
+from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 from langchain_core.embeddings import Embeddings
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
@@ -13,12 +15,13 @@ from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, Too
 from langchain_core.outputs import ChatGenerationChunk
 from sqlalchemy import delete, select, text, update
 
+from app.auth import SESSION_COOKIE, _digest
 from app.config import get_settings
 from app.database import get_session_factory
 from app.llm import McpAgentProvider, ModelRegistry, Retract, get_registry
 from app.main import app
 from app.mcp import McpServers, get_mcp_servers
-from app.models import Message
+from app.models import AuthSession, Message, User
 from app.routers.conversations import Generate, generate
 
 pytestmark = pytest.mark.skipif(
@@ -127,6 +130,115 @@ def test_conversation_rejects_unknown_embedding_model_before_saving(api):
     assert response.status_code == 422
     assert client.get(f"/api/conversations/{cid}").json()["messages"] == []
     assert provider.seen == []
+
+
+def test_conversations_are_isolated_between_users_and_guests(api):
+    client, _ = api
+    first_token, second_token = f"session-{uuid.uuid4()}", f"session-{uuid.uuid4()}"
+    first_user_id, second_user_id = uuid.uuid4(), uuid.uuid4()
+
+    async def seed_accounts():
+        async with get_session_factory()() as session:
+            session.add_all(
+                [
+                    User(
+                        id=first_user_id,
+                        email=f"{first_user_id}@example.test",
+                        display_name="First",
+                    ),
+                    User(
+                        id=second_user_id,
+                        email=f"{second_user_id}@example.test",
+                        display_name="Second",
+                    ),
+                ]
+            )
+            await session.flush()
+            session.add_all(
+                [
+                    AuthSession(
+                        user_id=first_user_id,
+                        token_hash=_digest(first_token),
+                        expires_at=datetime.now(UTC) + timedelta(days=1),
+                    ),
+                    AuthSession(
+                        user_id=second_user_id,
+                        token_hash=_digest(second_token),
+                        expires_at=datetime.now(UTC) + timedelta(days=1),
+                    ),
+                ]
+            )
+            await session.commit()
+
+    client.portal.call(seed_accounts)
+    client.cookies.set(SESSION_COOKIE, first_token)
+    first_conversation = client.post("/api/conversations").json()["id"]
+    client.cookies.set(SESSION_COOKIE, second_token)
+    second_conversation = client.post("/api/conversations").json()["id"]
+    client.cookies.clear()
+    guest_conversation = client.post("/api/conversations").json()["id"]
+
+    client.cookies.set(SESSION_COOKIE, first_token)
+    assert [item["id"] for item in client.get("/api/conversations").json()] == [first_conversation]
+    assert client.get(f"/api/conversations/{second_conversation}").status_code == 404
+    assert client.get(f"/api/conversations/{guest_conversation}").status_code == 404
+    client.cookies.clear()
+    assert [item["id"] for item in client.get("/api/conversations").json()] == [guest_conversation]
+
+    async def remove_accounts():
+        from sqlalchemy import delete
+
+        async with get_session_factory()() as session:
+            await session.execute(delete(User).where(User.id.in_([first_user_id, second_user_id])))
+            await session.commit()
+
+    client.portal.call(remove_accounts)
+
+
+def test_github_sign_in_updates_existing_credential(api, monkeypatch):
+    from app import auth
+
+    client, _ = api
+    key = Fernet.generate_key()
+    monkeypatch.setenv("GITHUB_TOKEN_ENCRYPTION_KEY", key.decode())
+    monkeypatch.setenv("GITHUB_OAUTH_CLIENT_ID", "test-client")
+    monkeypatch.setenv("GITHUB_OAUTH_CLIENT_SECRET", "test-secret")
+    monkeypatch.setenv("AUTH_COOKIE_SECURE", "false")
+    get_settings.cache_clear()
+    monkeypatch.setattr(
+        auth,
+        "_exchange_code",
+        AsyncMock(side_effect=[{"access_token": "first"}, {"access_token": "second"}]),
+    )
+    monkeypatch.setattr(
+        auth,
+        "_identity",
+        AsyncMock(return_value=("github-subject", "github-user@example.test", "Test", "test")),
+    )
+
+    def sign_in():
+        response = client.get("/api/auth/github/start", follow_redirects=False)
+        state = parse_qs(urlparse(response.headers["location"]).query)["state"][0]
+        callback = client.get(
+            "/api/auth/github/callback",
+            params={"code": "test-code", "state": state},
+            follow_redirects=False,
+        )
+        assert "auth=signed_in" in callback.headers["location"]
+        return client.get("/api/auth/me").json()["user"]["id"]
+
+    first_user = sign_in()
+    assert client.post("/api/auth/logout").status_code == 204
+    assert sign_in() == first_user
+
+    async def verify_and_cleanup():
+        async with get_session_factory()() as session:
+            credential = await session.get(auth.GitHubCredential, uuid.UUID(first_user))
+            assert Fernet(key).decrypt(credential.access_token.encode()) == b"second"
+            await session.execute(delete(User).where(User.id == uuid.UUID(first_user)))
+            await session.commit()
+
+    client.portal.call(verify_and_cleanup)
 
 
 class KnowledgeModel(GenericFakeChatModel):
@@ -343,6 +455,7 @@ def test_stopped_stream_saves_user_and_releases_conversation(api):
                 session,
                 ModelRegistry(["fake"], lambda _: provider),
                 McpServers(),
+                None,
             )
             stream = response.body_iterator
             await anext(stream)

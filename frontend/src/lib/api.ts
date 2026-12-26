@@ -108,6 +108,16 @@ export interface ModelList {
   embedding_model_configs?: EmbeddingModelInfo[]
 }
 
+export interface AuthInfo {
+  user: { id: string; email: string; display_name: string } | null
+  github: { connected: boolean; login: string | null; can_disconnect: boolean } | null
+}
+
+export const fetchAuth = () => request<AuthInfo>('/api/auth/me')
+export const signOut = () => request<void>('/api/auth/logout', { method: 'POST' })
+export const disconnectGitHub = () =>
+  request<void>('/api/auth/github', { method: 'DELETE' })
+
 export interface McpServerInfo {
   /** Sent back in `mcp_servers` to let the agent use this server's tools. */
   id: string

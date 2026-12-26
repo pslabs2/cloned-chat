@@ -61,9 +61,11 @@ async def heartbeat(message_id: uuid.UUID) -> None:
 
 
 async def get_conversation(
-    session: AsyncSession, conversation_id: uuid.UUID, lock=False
+    session: AsyncSession, conversation_id: uuid.UUID, owner_id: uuid.UUID | None = None, lock=False
 ) -> Conversation:
-    query = select(Conversation).where(Conversation.id == conversation_id)
+    query = select(Conversation).where(
+        Conversation.id == conversation_id, Conversation.owner_id == owner_id
+    )
     if lock:
         query = query.with_for_update()
     conversation = await session.scalar(query)
@@ -80,9 +82,12 @@ async def get_messages(session: AsyncSession, conversation_id: uuid.UUID) -> lis
 
 
 async def start_generation(
-    session: AsyncSession, conversation_id: uuid.UUID, content: str | None
+    session: AsyncSession,
+    conversation_id: uuid.UUID,
+    content: str | None,
+    owner_id: uuid.UUID | None = None,
 ) -> tuple[uuid.UUID, list[HistoryMessage]]:
-    conversation = await get_conversation(session, conversation_id, lock=True)
+    conversation = await get_conversation(session, conversation_id, owner_id, lock=True)
     messages = await get_messages(session, conversation_id)
     if any(m.status == "streaming" for m in messages):
         raise HTTPException(409, "Conversation already has a response in progress")

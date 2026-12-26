@@ -9,6 +9,7 @@ ENV UV_COMPILE_BYTECODE=1 \
     UV_PYTHON_DOWNLOADS=0 \
     UV_NO_DEV=1 \
     PYTHONUNBUFFERED=1 \
+    COPILOT_CLI_EXTRACT_DIR=/tmp/copilot-sdk-runtime \
     PATH="/app/.venv/bin:$PATH"
 
 WORKDIR /app

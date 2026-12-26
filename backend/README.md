@@ -16,6 +16,53 @@ for local PostgreSQL and deployment setup. The container applies Alembic migrati
 For integration tests, set `TEST_DATABASE_URL` to a **disposable** PostgreSQL database; the tests
 run migrations and delete conversations from that database.
 
+## OAuth accounts and GitHub Copilot
+
+Google and GitHub OAuth create user sessions; a GitHub account is never silently linked based on
+matching email. Users can sign in with either provider, and an existing account must explicitly
+connect GitHub from the account menu before Copilot is offered. A GitHub identity already linked
+to another account cannot be linked again. Only verified provider email addresses are accepted.
+Guest chat remains available, and guest conversations stay separate from signed-in accounts.
+Conversation owner IDs are nullable so existing history remains guest-owned after migration `0006`.
+
+Configure these backend environment variables:
+
+| Variable | Purpose |
+| --- | --- |
+| `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | Google OAuth web client |
+| `GITHUB_OAUTH_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_SECRET` | GitHub OAuth App |
+| `OAUTH_REDIRECT_BASE_URL` | Public backend origin used to construct provider callbacks |
+| `AUTH_FRONTEND_URL` | Frontend origin to return to after OAuth |
+| `AUTH_COOKIE_SECURE` | Set `true` behind HTTPS; use `false` only for local HTTP development |
+| `GITHUB_TOKEN_ENCRYPTION_KEY` | Fernet key encrypting GitHub access/refresh tokens in the database |
+
+Generate the encryption key with
+`uv run python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`.
+Store it as a secret, never in source control, and keep it stable across deployments and backups.
+Google needs the `openid email profile` scopes; GitHub needs `read:user user:email`. Register
+`{OAUTH_REDIRECT_BASE_URL}/api/auth/google/callback` and
+`{OAUTH_REDIRECT_BASE_URL}/api/auth/github/callback` as callback URLs in the respective OAuth
+applications. GitHub OAuth credentials are only used on the backend; the frontend receives no
+access or refresh token.
+
+The official `microsoft-copilot-sdk` Python package discovers models for the linked user's
+authorization. SDK model discovery is the eligibility check: no Copilot models are shown when the
+SDK cannot return models for that user. Every Copilot request uses that user's encrypted OAuth
+credential; SDK logged-in-user and shared credential fallbacks are disabled. The adapter runs an
+isolated, temporary SDK session in empty mode, disables SDK filesystem/terminal/code tools and
+memory, and exposes only the app's approved RAG tools plus MCP tools selected for the request.
+Gemini, Ollama, guest chat, and other configured providers do not depend on Copilot access.
+
+At deployment, create a `cloned-chat-auth` Secret with the OAuth client IDs/secrets and encryption
+key, then add it to the backend's `envFrom` in `pslabs2/infra/apps/cloned-chat/values.yaml`.
+This repository's `deploy/values.yaml` contains the onboarding-time Secret reference; after
+onboarding, the infra repository's copy is authoritative. Set the public backend/frontend origins
+and secure cookies there as well. Run `uv run alembic upgrade head` before deploying; migration
+`0006` adds account/session/credential tables and nullable conversation ownership. OAuth is
+optional for local deployments and no Copilot subscription is required for Gemini or Ollama.
+The SDK downloads its signed runtime on first use; allow backend egress to GitHub Releases and
+provide writable `/tmp` storage (configured by `COPILOT_CLI_EXTRACT_DIR`) in read-only containers.
+
 ## Administrator knowledge base
 
 The knowledge base is shared across the application, not attached to any conversation. The
@@ -113,8 +160,8 @@ KNOWLEDGE_MAX_CONTEXT_CHARS=4000
 
 Collection names are comma-separated, exact and case-sensitive, with no wildcard expansion.
 Only approve collections whose complete content and source metadata are safe for **everyone**
-with application access. The application has no per-user authorization; this is a shared
-application-level policy, not user isolation. Multiple collections require no code changes.
+with application access. Knowledge collections remain a shared application-level policy; account
+sessions isolate conversation history, not knowledge-base permissions. Multiple collections require no code changes.
 The model can supply only a query, not an access override, model ID or retrieval limits.
 The retrieval service independently filters all database searches to approved collections.
 Changing settings requires restarting the backend to refresh its cached configuration and agents.
@@ -151,6 +198,10 @@ for the current access level; this change does not enable any deployed collectio
 ## API
 
 - `GET /api/health` – health check
+- `GET /api/auth/me`, `POST /api/auth/logout` – current account and sign out.
+  `GET /api/auth/google/start` and `GET /api/auth/github/start` begin sign-in;
+  `GET /api/auth/github/link` explicitly connects GitHub to the current account and
+  `DELETE /api/auth/github` disconnects/revokes it when another sign-in method remains.
 - `POST /api/conversations`, `GET /api/conversations`, `GET /api/conversations/{id}`,
   `PATCH /api/conversations/{id}` (`{"title": "...", "is_pinned": true}`; either field is optional), and
   `DELETE /api/conversations/{id}` manage history.
@@ -162,7 +213,8 @@ for the current access level; this change does not enable any deployed collectio
   agent completes, then committed before its SSE token is emitted. Tool events still stream as
   they happen. Stopped or failed responses can therefore contain no unconfirmed text. Abandoned
   streaming responses are marked failed after a two-minute heartbeat timeout and can be retried.
-- `GET /api/models` – the models users can choose from:
+- `GET /api/models` – configured models for everyone and dynamically discovered Copilot models
+  for an eligible signed-in GitHub user:
   `{"models": [{"id": "ollama:llama3.2", "provider": "ollama", "name": "llama3.2"}], "default": "ollama:llama3.2"}`
 - `POST /api/chat` – body `{"messages": [{"role": "user", "content": "..."}], "model": "ollama:llama3.2"}`
   (`model` is optional and defaults to the first configured model; unknown ids get `422`); streams
@@ -190,7 +242,8 @@ Migration `0004_conversation_pins` adds a non-null boolean column with a false
 server default, preserving all existing conversations and messages and supporting
 older writers. Run `uv run alembic upgrade head` before deploying the new backend
 (the existing container startup already does this). Downgrade removes only pin
-metadata. No new configuration, infrastructure, or authentication is required.
+metadata. That pin migration does not require new infrastructure; the later auth migration `0006` requires
+the OAuth and encryption configuration described above.
 
 ## Speech-to-text
 
