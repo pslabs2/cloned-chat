@@ -12,6 +12,13 @@ test('model refresh preserves a valid in-memory choice when storage has no saved
   assert.equal(resolveModelSelection(models, null, 'ollama:second', 'ollama:first'), 'ollama:second')
 })
 
+test('model refresh keeps the current choice when storage retains an older valid value', () => {
+  assert.equal(
+    resolveModelSelection(models, 'ollama:first', 'ollama:second', 'ollama:first'),
+    'ollama:second',
+  )
+})
+
 test('model refresh falls back when the current selection is no longer offered', () => {
   assert.equal(resolveModelSelection(models, null, 'github_copilot:model', 'ollama:first'), 'ollama:first')
 })
