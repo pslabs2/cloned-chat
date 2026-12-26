@@ -12,7 +12,7 @@ import httpx
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .config import Settings, get_settings
@@ -125,6 +125,7 @@ async def _start_flow(
     client_id, _ = _client_credentials(provider, settings)
     if mode == "link" and user is None:
         raise HTTPException(401, "Sign in before connecting GitHub")
+    await session.execute(delete(OAuthFlow).where(OAuthFlow.expires_at <= datetime.now(UTC)))
     browser = secrets.token_urlsafe(32)
     state = secrets.token_urlsafe(32)
     session.add(

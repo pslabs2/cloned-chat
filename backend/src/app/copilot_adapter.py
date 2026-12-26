@@ -24,7 +24,7 @@ from langchain_core.tools import BaseTool
 from .config import Settings
 from .context import fit_context
 from .knowledge_tool import agent_system_prompt, build_knowledge_tools
-from .llm import StreamItem, ToolEnd, ToolStart
+from .llm import TOOL_OUTPUT_LIMIT, Retract, StreamItem, ToolEnd, ToolStart
 from .mcp import McpServers
 from .schemas import Message
 from .tools import TOOLS
@@ -222,6 +222,7 @@ class CopilotProvider:
 
                     unsubscribe = session.on(on_event)
                     request = asyncio.create_task(session.send_and_wait(prompt, timeout=600))
+                    assistant_turn_has_text = False
                     try:
                         while not request.done() or not queue.empty():
                             try:
@@ -230,8 +231,12 @@ class CopilotProvider:
                                 continue
                             data = getattr(event, "data", None)
                             if isinstance(data, AssistantMessageDeltaData) and data.delta_content:
+                                assistant_turn_has_text = True
                                 yield data.delta_content
                             elif isinstance(data, ToolExecutionStartData):
+                                if assistant_turn_has_text:
+                                    yield Retract()
+                                assistant_turn_has_text = False
                                 yield ToolStart(
                                     data.tool_call_id,
                                     data.tool_name,
@@ -243,7 +248,7 @@ class CopilotProvider:
                                 yield ToolEnd(
                                     data.tool_call_id,
                                     "success" if data.success else "error",
-                                    str(result or error)[:4000],
+                                    str(result or error)[:TOOL_OUTPUT_LIMIT],
                                 )
                         await request
                     finally:

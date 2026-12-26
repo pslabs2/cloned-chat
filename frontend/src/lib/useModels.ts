@@ -17,6 +17,7 @@ function readStored(key: string): string | null {
 export function useModels() {
   const [models, setModels] = useState<ModelInfo[]>([])
   const modelsRef = useRef<ModelInfo[]>([])
+  const refreshGeneration = useRef(0)
   const [selected, setSelected] = useState<string | undefined>()
   const [embeddingModels, setEmbeddingModels] = useState<EmbeddingModelInfo[]>([])
   const [embeddingModel, setEmbeddingModel] = useState<string | undefined>()
@@ -26,8 +27,11 @@ export function useModels() {
   const [supportsDisabledEmbedding, setSupportsDisabledEmbedding] = useState(false)
 
   const refresh = useCallback(async (signal?: AbortSignal) => {
+    const generation = ++refreshGeneration.current
+    const isCurrent = () => generation === refreshGeneration.current && !signal?.aborted
     try {
       const response = await fetchModels(signal)
+      if (!isCurrent()) return
       const {
         models,
         default: fallback,
@@ -60,7 +64,7 @@ export function useModels() {
       setUnavailableEmbeddingModel(preference.unavailable)
       setModelsError(null)
     } catch (error: unknown) {
-      if (signal?.aborted) return
+      if (!isCurrent()) return
       const remaining = modelsRef.current.filter((model) => model.provider !== 'github_copilot')
       modelsRef.current = remaining
       setModels(remaining)
@@ -70,11 +74,12 @@ export function useModels() {
       setModelsError(error instanceof Error ? error.message : 'Could not load models')
       throw error
     } finally {
-      if (!signal?.aborted) setEmbeddingLoading(false)
+      if (isCurrent()) setEmbeddingLoading(false)
     }
   }, [])
 
   const clearCopilotModels = useCallback(() => {
+    refreshGeneration.current += 1
     const remaining = modelsRef.current.filter((model) => model.provider !== 'github_copilot')
     modelsRef.current = remaining
     setModels(remaining)

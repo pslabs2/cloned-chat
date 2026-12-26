@@ -64,7 +64,7 @@ export function useAuth(
     } finally {
       setBusy(false)
     }
-  }, [clearCopilotModels, refreshModels])
+  }, [])
 
   return {
     auth,

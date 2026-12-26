@@ -21,7 +21,7 @@ from app.database import get_session_factory
 from app.llm import McpAgentProvider, ModelRegistry, Retract, get_registry
 from app.main import app
 from app.mcp import McpServers, get_mcp_servers
-from app.models import AuthSession, Message, User
+from app.models import AuthSession, Message, OAuthFlow, User
 from app.routers.conversations import Generate, generate
 
 pytestmark = pytest.mark.skipif(
@@ -216,8 +216,33 @@ def test_github_sign_in_updates_existing_credential(api, monkeypatch):
         AsyncMock(return_value=("github-subject", "github-user@example.test", "Test", "test")),
     )
 
+    async def insert_expired_flow():
+        async with get_session_factory()() as session:
+            session.add(
+                OAuthFlow(
+                    state_hash=_digest("expired-state"),
+                    browser_hash=_digest("expired-browser"),
+                    provider="github",
+                    mode="login",
+                    expires_at=datetime.now(UTC) - timedelta(minutes=1),
+                )
+            )
+            await session.commit()
+
+    client.portal.call(insert_expired_flow)
+
     def sign_in():
         response = client.get("/api/auth/github/start", follow_redirects=False)
+
+        async def expired_flows():
+            async with get_session_factory()() as session:
+                return await session.scalar(
+                    select(OAuthFlow.state_hash).where(
+                        OAuthFlow.state_hash == _digest("expired-state")
+                    )
+                )
+
+        assert client.portal.call(expired_flows) is None
         state = parse_qs(urlparse(response.headers["location"]).query)["state"][0]
         callback = client.get(
             "/api/auth/github/callback",
