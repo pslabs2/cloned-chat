@@ -58,9 +58,7 @@ export function useAuth(
     setError(null)
     try {
       await signOut()
-      setAuth({ user: null, github: null })
-      clearCopilotModels()
-      await refreshModels()
+      window.location.reload()
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Sign out failed.')
     } finally {
