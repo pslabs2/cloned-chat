@@ -482,7 +482,8 @@ async def disconnect_github(
             raise HTTPException(500, "Stored GitHub credential could not be decrypted") from exc
         try:
             async with httpx.AsyncClient(timeout=10) as client:
-                response = await client.delete(
+                response = await client.request(
+                    "DELETE",
                     f"https://api.github.com/applications/{client_id}/grant",
                     auth=(client_id, client_secret),
                     json={"access_token": access_token},
