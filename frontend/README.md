@@ -20,6 +20,11 @@ applies it before the app loads. Missing or invalid preferences fall back to dar
 Settings is at the bottom of the conversation sidebar; its About section shows
 the frontend and backend versions and build commits.
 
+The public `/privacy` page is linked from the sidebar and renders without initializing
+the chat or calling its API. Nginx serves the SPA for direct navigation. Any
+upstream access service must allow unauthenticated access to `/privacy` and the
+frontend assets while continuing to protect the chat and API.
+
 The dark semantic palette is `--background: #101116`, `--sidebar: #17181F`,
 `--surface: #1E2029`, `--surface-elevated: #252732`,
 `--surface-hover: #303347`, `--border: #2D303B`, `--foreground: #F4F4F5`,

@@ -4,6 +4,19 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createServer } from 'vite'
 
+test('privacy route renders without starting the chat application', async (t) => {
+  const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' })
+  t.after(() => server.close())
+  const { Root } = await server.ssrLoadModule('/src/Root.tsx')
+  for (const pathname of ['/privacy', '/privacy/']) {
+    const markup = renderToStaticMarkup(createElement(Root, { pathname }))
+    assert.match(markup, /<h1>Privacy Policy<\/h1>/)
+    assert.match(markup, /no built-in sign-in or private guest mode/)
+    assert.match(markup, /href="mailto:subedipukar@gmail.com"/)
+    assert.doesNotMatch(markup, /class="layout"|>New chat</)
+  }
+})
+
 test('renders the Pukar Labs identity, welcome, and About build fields', async (t) => {
   const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' })
   t.after(() => server.close())

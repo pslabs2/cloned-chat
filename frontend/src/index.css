@@ -345,6 +345,20 @@ code, pre { font-family: var(--font-mono); }
 .version-info dt { color: var(--muted-foreground); }
 .version-info dd { margin: 0; overflow-wrap: anywhere; }
 .version-info a { color: var(--foreground); }
+.privacy-link { display: block; padding: var(--space-2) var(--space-3); color: var(--muted-foreground); font-size: var(--text-xs); }
+.privacy-link:hover { color: var(--foreground); }
+.privacy-page { height: 100%; overflow-y: auto; }
+.privacy-content { max-width: 760px; margin: 0 auto; padding: var(--space-6) var(--space-5) 5rem; }
+.privacy-back { color: var(--muted-foreground); font-size: var(--text-sm); text-decoration: none; }
+.privacy-back:hover { color: var(--foreground); }
+.privacy-eyebrow { margin: 3rem 0 var(--space-2); color: var(--primary); font-size: var(--text-sm); font-weight: var(--font-medium); }
+.privacy-content h1 { margin: 0; font-size: clamp(2rem, 5vw, 3rem); line-height: 1.15; }
+.privacy-intro { color: var(--muted-foreground); font-size: var(--text-lg); }
+.privacy-content section { margin-top: 2rem; }
+.privacy-content h2 { margin: 0 0 var(--space-2); font-size: var(--text-lg); }
+.privacy-content p { line-height: 1.7; }
+.privacy-content section p { color: var(--muted-foreground); }
+.privacy-content section a { color: var(--primary); overflow-wrap: anywhere; }
 .main { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .conversation-scroll { flex: 1; min-height: 0; overflow-y: auto; }
 .main-empty { justify-content: center; overflow-y: auto; }
