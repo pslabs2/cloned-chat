@@ -222,13 +222,14 @@ class CopilotProvider:
 
                     unsubscribe = session.on(on_event)
                     request = asyncio.create_task(session.send_and_wait(prompt, timeout=600))
+                    done = object()
+                    request.add_done_callback(lambda _request: queue.put_nowait(done))
                     assistant_turn_has_text = False
                     try:
-                        while not request.done() or not queue.empty():
-                            try:
-                                event = await asyncio.wait_for(queue.get(), timeout=0.25)
-                            except TimeoutError:
-                                continue
+                        while True:
+                            event = await queue.get()
+                            if event is done:
+                                break
                             data = getattr(event, "data", None)
                             if isinstance(data, AssistantMessageDeltaData) and data.delta_content:
                                 assistant_turn_has_text = True
