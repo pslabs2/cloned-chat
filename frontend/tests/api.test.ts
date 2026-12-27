@@ -1,12 +1,45 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 import {
-  deleteConversation, fetchApiVersion, fetchModels, listConversations,
+  connectGitHub, deleteConversation, disconnectGitHub, fetchApiVersion, fetchModels, getConversation, listConversations,
   pinConversation, renameConversation, streamChat,
 } from '../src/lib/api.ts'
 
 const originalFetch = globalThis.fetch
 afterEach(() => { globalThis.fetch = originalFetch })
+
+test('history reads send the displayed account identity', async () => {
+  const calls: { url: string; identity: string | null }[] = []
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), identity: new Headers(init?.headers).get('X-Expected-Identity') })
+    return Response.json([])
+  }
+  await listConversations('account-a')
+  await getConversation('c1', 'account-a')
+  assert.deepEqual(calls, [
+    { url: '/api/conversations', identity: 'account-a' },
+    { url: '/api/conversations/c1', identity: 'account-a' },
+  ])
+})
+
+test('GitHub link and disconnect send the displayed account identity', async () => {
+  const calls: { url: string; method: string | undefined; identity: string | null }[] = []
+  globalThis.fetch = async (url, init) => {
+    calls.push({
+      url: String(url), method: init?.method,
+      identity: new Headers(init?.headers).get('X-Expected-Identity'),
+    })
+    return init?.method === 'POST'
+      ? Response.json({ url: 'https://github.com/login/oauth/authorize?state=test' })
+      : new Response(null, { status: 204 })
+  }
+  assert.equal((await connectGitHub('user-a')).url, 'https://github.com/login/oauth/authorize?state=test')
+  await disconnectGitHub('user-a')
+  assert.deepEqual(calls, [
+    { url: '/api/auth/github/link', method: 'POST', identity: 'user-a' },
+    { url: '/api/auth/github', method: 'DELETE', identity: 'user-a' },
+  ])
+})
 
 test('conversation list, rename, pin, unpin and delete preserve the existing endpoint contracts', async () => {
   const calls: { url: string; method: string; body: unknown }[] = []
@@ -112,16 +145,19 @@ test('rejects a stream that ends without done', async () => {
 
 test('sends the selected embedding model on conversation requests', async () => {
   let body: Record<string, unknown> = {}
+  let headers: HeadersInit | undefined
   globalThis.fetch = async (_url, init) => {
     body = JSON.parse(String(init?.body))
+    headers = init?.headers
     return new Response('event: done\ndata: {}\n\n')
   }
   await streamChat([{ role: 'user', content: 'hi' }], {
-    conversationId: '1', embeddingModel: 'qwen3-embedding:0.6b',
+    conversationId: '1', embeddingModel: 'qwen3-embedding:0.6b', expectedIdentity: 'user-id',
   }, {
     onToken: () => {}, onRetract: () => {}, onToolStart: () => {}, onToolEnd: () => {},
   })
   assert.equal(body.embedding_model, 'qwen3-embedding:0.6b')
+  assert.equal(new Headers(headers).get('X-Expected-Identity'), 'user-id')
 })
 
 test('sends the chosen model and explicitly selected integrations', async () => {

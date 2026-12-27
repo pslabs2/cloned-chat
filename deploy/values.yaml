@@ -5,11 +5,15 @@
 components:
   backend:
     port: 8000
+    writablePaths:
+      - /tmp
     probe:
       path: /api/health
     envFrom:
       - secretRef:
           name: cloned-chat-db
+      - secretRef:
+          name: cloned-chat-auth
   frontend:
     port: 8080
     probe:

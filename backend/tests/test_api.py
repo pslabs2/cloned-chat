@@ -55,6 +55,7 @@ def _use_echo() -> None:
 
 _use_echo()
 client = TestClient(app)
+client.headers["X-Expected-Identity"] = "guest"
 
 
 def test_health() -> None:
@@ -80,6 +81,130 @@ def test_chat_streams_tokens() -> None:
     assert res.headers["content-type"].startswith("text/event-stream")
     assert "event: token" in res.text
     assert res.text.rstrip().endswith("event: done\ndata: {}")
+
+
+def test_guest_chat_remains_available_but_copilot_requires_a_linked_user() -> None:
+    denied = client.post(
+        "/api/chat",
+        json={
+            "messages": [{"role": "user", "content": "hi"}],
+            "model": "github_copilot:gpt-5",
+        },
+    )
+    assert denied.status_code == 401
+    assert (
+        client.post("/api/chat", json={"messages": [{"role": "user", "content": "hi"}]}).status_code
+        == 200
+    )
+
+
+def test_chat_rejects_a_stale_expected_identity() -> None:
+    response = client.post(
+        "/api/chat",
+        headers={"X-Expected-Identity": str(uuid.uuid4())},
+        json={"messages": [{"role": "user", "content": "hi"}]},
+    )
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "AUTH_STATE_CHANGED"
+
+
+def test_github_account_actions_reject_stale_identity(monkeypatch) -> None:
+    from app import auth
+    from app.database import get_session
+
+    user = auth.AuthenticatedUser(uuid.uuid4(), "user@example.test", "User")
+    session = AsyncMock()
+    start_flow = AsyncMock()
+    monkeypatch.setattr(auth, "_start_flow", start_flow)
+    app.dependency_overrides[auth.get_optional_user] = lambda: user
+    app.dependency_overrides[get_session] = lambda: session
+    try:
+        for method, url in [
+            ("POST", "/api/auth/github/link"),
+            ("DELETE", "/api/auth/github"),
+        ]:
+            response = client.request(
+                url=url, method=method, headers={"X-Expected-Identity": str(uuid.uuid4())}
+            )
+            assert response.status_code == 409
+            assert response.json()["detail"]["code"] == "AUTH_STATE_CHANGED"
+        start_flow.assert_not_awaited()
+        session.scalar.assert_not_awaited()
+    finally:
+        app.dependency_overrides.pop(auth.get_optional_user)
+        app.dependency_overrides.pop(get_session)
+
+
+def test_github_link_returns_authorization_url_and_flow_cookie(monkeypatch) -> None:
+    from fastapi.responses import RedirectResponse
+
+    from app import auth
+    from app.database import get_session
+
+    user = auth.AuthenticatedUser(uuid.uuid4(), "user@example.test", "User")
+    flow = RedirectResponse("https://github.com/login/oauth/authorize?state=test")
+    flow.set_cookie(auth.FLOW_COOKIE, "browser-secret", httponly=True, samesite="lax")
+    start_flow = AsyncMock(return_value=flow)
+    monkeypatch.setattr(auth, "_start_flow", start_flow)
+    app.dependency_overrides[auth.get_optional_user] = lambda: user
+    app.dependency_overrides[get_session] = lambda: AsyncMock()
+    try:
+        response = client.post(
+            "/api/auth/github/link", headers={"X-Expected-Identity": str(user.id)}
+        )
+        assert response.status_code == 200
+        assert response.json()["url"] == "https://github.com/login/oauth/authorize?state=test"
+        assert "httponly" in response.headers["set-cookie"].lower()
+        assert response.cookies[auth.FLOW_COOKIE] == "browser-secret"
+        start_flow.assert_awaited_once()
+    finally:
+        app.dependency_overrides.pop(auth.get_optional_user)
+        app.dependency_overrides.pop(get_session)
+
+
+def test_google_oauth_code_exchange_includes_authorization_grant_type(monkeypatch) -> None:
+    from app import auth
+
+    settings = Settings(
+        google_oauth_client_id="client-id",
+        google_oauth_client_secret="client-secret",
+        oauth_redirect_base_url="https://chat.example.test",
+    )
+    requests = []
+
+    class Response:
+        is_error = False
+        status_code = 200
+
+        def json(self):
+            return {"access_token": "token"}
+
+    class Client:
+        def __init__(self, timeout):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_):
+            return None
+
+        async def post(self, url, *, headers, data):
+            requests.append((url, headers, data))
+            return Response()
+
+    monkeypatch.setattr(auth.httpx, "AsyncClient", Client)
+    assert asyncio.run(auth._exchange_code("google", "auth-code", settings)) == {
+        "access_token": "token"
+    }
+    assert requests[0][2]["grant_type"] == "authorization_code"
+    assert requests[0][2]["redirect_uri"] == ("https://chat.example.test/api/auth/google/callback")
+
+
+def test_auth_endpoint_never_returns_credentials_to_guests() -> None:
+    response = client.get("/api/auth/me")
+    assert response.status_code == 200
+    assert response.json() == {"user": None, "github": None}
 
 
 def test_chat_rejects_empty_messages() -> None:

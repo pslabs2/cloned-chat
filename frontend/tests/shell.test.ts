@@ -11,10 +11,34 @@ test('privacy route renders without starting the chat application', async (t) =>
   for (const pathname of ['/privacy', '/privacy/']) {
     const markup = renderToStaticMarkup(createElement(Root, { pathname }))
     assert.match(markup, /<h1>Privacy Policy<\/h1>/)
-    assert.match(markup, /no built-in sign-in or private guest mode/)
+    assert.match(markup, /Guest conversations are shared/)
+    assert.match(markup, /GitHub access and refresh tokens are encrypted/)
+    assert.match(markup, /Copilot requests use your GitHub authorization/)
     assert.match(markup, /href="mailto:subedipukar@gmail.com"/)
     assert.doesNotMatch(markup, /class="layout"|>New chat</)
   }
+})
+
+test('chat sidebar includes both account controls and the privacy link', async (t) => {
+  const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' })
+  t.after(() => server.close())
+  const previousWindow = globalThis.window
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: {
+      location: { search: '' },
+      localStorage: { getItem: () => null },
+      matchMedia: () => ({ matches: false }),
+    },
+  })
+  t.after(() => {
+    if (previousWindow === undefined) Reflect.deleteProperty(globalThis, 'window')
+    else Object.defineProperty(globalThis, 'window', { configurable: true, value: previousWindow })
+  })
+  const { default: App } = await server.ssrLoadModule('/src/App.tsx')
+  const markup = renderToStaticMarkup(createElement(App))
+  assert.match(markup, /href="\/privacy"[^>]*>Privacy Policy<\/a>/)
+  assert.match(markup, /aria-label="Account"/)
 })
 
 test('renders the Pukar Labs identity, welcome, and About build fields', async (t) => {

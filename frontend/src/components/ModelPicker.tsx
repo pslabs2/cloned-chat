@@ -5,6 +5,7 @@ import { SingleSelectPopover, type SingleSelectOption } from './SingleSelectPopo
 const PROVIDER_LABELS: Record<string, string> = {
   anthropic: 'Anthropic',
   echo: 'Echo',
+  github_copilot: 'GitHub Copilot',
   google_genai: 'Gemini',
   ollama: 'Ollama',
   openai: 'OpenAI',
@@ -16,9 +17,10 @@ interface Props {
   onSelect: (id: string) => void
   loading?: boolean
   error?: string | null
+  onOpen?: () => void
 }
 
-export function ModelPicker({ models, selected, onSelect, loading, error }: Props) {
+export function ModelPicker({ models, selected, onSelect, loading, error, onOpen }: Props) {
   const options: SingleSelectOption[] = models.map((model) => ({
     id: model.id,
     label: model.name,
@@ -34,6 +36,7 @@ export function ModelPicker({ models, selected, onSelect, loading, error }: Prop
       onSelect={onSelect}
       loading={loading}
       error={error}
+      onOpen={onOpen}
       emptyMessage="No language models are configured."
     />
   )

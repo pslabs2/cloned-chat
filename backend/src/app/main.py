@@ -6,6 +6,7 @@ from importlib.metadata import version
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from .auth import router as auth_router
 from .config import get_settings
 from .conversations import recovery_loop
 from .mcp import get_mcp_servers
@@ -46,6 +47,7 @@ def create_app() -> FastAPI:
     app.include_router(chat.router)
     app.include_router(conversations.router)
     app.include_router(transcribe.router)
+    app.include_router(auth_router)
     return app
 
 

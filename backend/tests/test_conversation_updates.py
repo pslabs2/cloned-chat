@@ -32,16 +32,18 @@ def test_pinning_preserves_title_and_recency_and_rename_preserves_pin(monkeypatc
     session = AsyncMock()
 
     async def run():
-        await conversations.rename(conversation.id, Rename(is_pinned=True), session)
+        await conversations.rename(conversation.id, Rename(is_pinned=True), session, None, "guest")
         assert conversation.is_pinned is True
         assert conversation.title == "Original title"
         assert conversation.updated_at == original_timestamp
         assert get_history(conversation, "updated_at").has_changes()
-        await conversations.rename(conversation.id, Rename(title="  Renamed  "), session)
+        await conversations.rename(
+            conversation.id, Rename(title="  Renamed  "), session, None, "guest"
+        )
         assert conversation.title == "Renamed"
         assert conversation.is_pinned is True
         assert conversation.updated_at > original_timestamp
-        await conversations.rename(conversation.id, Rename(is_pinned=False), session)
+        await conversations.rename(conversation.id, Rename(is_pinned=False), session, None, "guest")
         assert conversation.is_pinned is False
         assert session.commit.await_count == 3
 

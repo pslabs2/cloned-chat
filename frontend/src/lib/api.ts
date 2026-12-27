@@ -36,26 +36,45 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init)
   if (!res.ok) {
     const body = await res.json().catch(() => null)
-    throw new Error(typeof body?.detail === 'string' ? body.detail : `Request failed: ${res.status}`)
+    const detail = body?.detail
+    if (detail?.code === 'AUTH_STATE_CHANGED') signalIdentityChange()
+    throw new Error(typeof detail === 'string' ? detail : detail?.message ?? `Request failed: ${res.status}`)
   }
   return res.status === 204 ? undefined as T : res.json()
 }
 
-export const listConversations = () => request<Conversation[]>('/api/conversations')
-export const createConversation = (signal?: AbortSignal) =>
-  request<Conversation>('/api/conversations', { method: 'POST', signal })
-export const getConversation = (id: string) =>
-  request<ConversationDetail>(`/api/conversations/${id}`)
-export const renameConversation = (id: string, title: string) =>
-  request<Conversation>(`/api/conversations/${id}`, {
-    method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title }),
+export const AUTH_STATE_CHANGED_EVENT = 'cloned-chat:auth-state-changed'
+const identityHeaders = (expectedIdentity?: string | null) => ({
+  'X-Expected-Identity': expectedIdentity ?? 'guest',
+})
+const signalIdentityChange = () => {
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(AUTH_STATE_CHANGED_EVENT))
+}
+
+export const listConversations = (expectedIdentity?: string | null) =>
+  request<Conversation[]>('/api/conversations', { headers: identityHeaders(expectedIdentity) })
+export const createConversation = (expectedIdentity?: string | null, signal?: AbortSignal) =>
+  request<Conversation>('/api/conversations', {
+    method: 'POST', headers: identityHeaders(expectedIdentity), signal,
   })
-export const pinConversation = (id: string, is_pinned: boolean) =>
+export const getConversation = (id: string, expectedIdentity?: string | null) =>
+  request<ConversationDetail>(`/api/conversations/${id}`, { headers: identityHeaders(expectedIdentity) })
+export const renameConversation = (id: string, title: string, expectedIdentity?: string | null) =>
   request<Conversation>(`/api/conversations/${id}`, {
-    method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ is_pinned }),
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...identityHeaders(expectedIdentity) },
+    body: JSON.stringify({ title }),
   })
-export const deleteConversation = (id: string) =>
-  request<void>(`/api/conversations/${id}`, { method: 'DELETE' })
+export const pinConversation = (id: string, is_pinned: boolean, expectedIdentity?: string | null) =>
+  request<Conversation>(`/api/conversations/${id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...identityHeaders(expectedIdentity) },
+    body: JSON.stringify({ is_pinned }),
+  })
+export const deleteConversation = (id: string, expectedIdentity?: string | null) =>
+  request<void>(`/api/conversations/${id}`, {
+    method: 'DELETE', headers: identityHeaders(expectedIdentity),
+  })
 
 export interface ToolStartEvent {
   id: string
@@ -108,6 +127,22 @@ export interface ModelList {
   embedding_model_configs?: EmbeddingModelInfo[]
 }
 
+export interface AuthInfo {
+  user: { id: string; email: string; display_name: string } | null
+  github: { connected: boolean; login: string | null; can_disconnect: boolean } | null
+}
+
+export const fetchAuth = () => request<AuthInfo>('/api/auth/me')
+export const signOut = () => request<void>('/api/auth/logout', { method: 'POST' })
+export const connectGitHub = (expectedIdentity: string) =>
+  request<{ url: string }>('/api/auth/github/link', {
+    method: 'POST', headers: identityHeaders(expectedIdentity),
+  })
+export const disconnectGitHub = (expectedIdentity: string) =>
+  request<void>('/api/auth/github', {
+    method: 'DELETE', headers: identityHeaders(expectedIdentity),
+  })
+
 export interface McpServerInfo {
   /** Sent back in `mcp_servers` to let the agent use this server's tools. */
   id: string
@@ -132,6 +167,7 @@ export interface ChatOptions {
   mcpServers?: string[]
   conversationId?: string
   retry?: boolean
+  expectedIdentity?: string | null
 }
 
 function errorMessage(code: unknown, fallback: string): string {
@@ -155,12 +191,12 @@ export async function fetchApiVersion(signal?: AbortSignal): Promise<ApiVersion>
 /** POSTs the conversation and consumes the server-sent event stream. */
 export async function streamChat(
   messages: Pick<Message, 'role' | 'content'>[],
-  { model, embeddingModel, mcpServers, conversationId, retry }: ChatOptions,
+  { model, embeddingModel, mcpServers, conversationId, retry, expectedIdentity }: ChatOptions,
   { onToken, onRetract, onToolStart, onToolEnd, signal }: StreamHandlers,
 ): Promise<void> {
   const res = await fetch(conversationId ? `/api/conversations/${conversationId}/messages` : '/api/chat', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...identityHeaders(expectedIdentity) },
     body: JSON.stringify(conversationId
       ? { content: retry ? null : messages[messages.length - 1]?.content, retry, model, embedding_model: embeddingModel, mcp_servers: mcpServers }
       : { messages, model, embedding_model: embeddingModel, mcp_servers: mcpServers }),
@@ -168,7 +204,11 @@ export async function streamChat(
   })
   if (!res.ok || !res.body) {
     const detail = await res.json().then((b) => b?.detail, () => undefined)
-    throw new Error(errorMessage(detail?.code, typeof detail === 'string' ? detail : `Request failed: ${res.status}`))
+    if (detail?.code === 'AUTH_STATE_CHANGED') signalIdentityChange()
+    throw new Error(errorMessage(
+      detail?.code,
+      typeof detail === 'string' ? detail : detail?.message ?? `Request failed: ${res.status}`,
+    ))
   }
 
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()

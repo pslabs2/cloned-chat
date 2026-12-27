@@ -21,6 +21,7 @@ interface Props {
   error?: string | null
   emptyMessage?: string
   notice?: string | null
+  onOpen?: () => void
 }
 
 export function SingleSelectPopover({
@@ -33,6 +34,7 @@ export function SingleSelectPopover({
   error,
   emptyMessage = 'No options to show.',
   notice,
+  onOpen,
 }: Props) {
   const [open, setOpen] = useState(false)
   const groupName = useId()
@@ -46,6 +48,7 @@ export function SingleSelectPopover({
       trigger={trigger}
       open={open}
       onOpenChange={setOpen}
+      onOpen={onOpen}
     >
       <div className="selector-title">{label}</div>
       <p className="selector-hint">Changes apply to your next message.</p>

@@ -1,11 +1,14 @@
+import asyncio
 import json
 import os
 import subprocess
 import uuid
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, create_autospec
+from urllib.parse import parse_qs, urlparse
 
 import pytest
+from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 from langchain_core.embeddings import Embeddings
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
@@ -13,12 +16,13 @@ from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, Too
 from langchain_core.outputs import ChatGenerationChunk
 from sqlalchemy import delete, select, text, update
 
+from app.auth import SESSION_COOKIE, _digest
 from app.config import get_settings
 from app.database import get_session_factory
 from app.llm import McpAgentProvider, ModelRegistry, Retract, get_registry
 from app.main import app
 from app.mcp import McpServers, get_mcp_servers
-from app.models import Message
+from app.models import AuthSession, Conversation, Message, OAuthFlow, OAuthIdentity, User
 from app.routers.conversations import Generate, generate
 
 pytestmark = pytest.mark.skipif(
@@ -44,6 +48,7 @@ class Provider:
 @pytest.fixture
 def api(monkeypatch):
     monkeypatch.setenv("DATABASE_URL", os.environ["TEST_DATABASE_URL"])
+    monkeypatch.setenv("AUTH_ACCOUNT_ACCESS_ENABLED", "true")
     get_settings.cache_clear()
     get_session_factory.cache_clear()
     subprocess.run(["uv", "run", "alembic", "upgrade", "head"], check=True)
@@ -51,6 +56,7 @@ def api(monkeypatch):
     app.dependency_overrides[get_registry] = lambda: ModelRegistry(["fake"], lambda _: provider)
     app.dependency_overrides[get_mcp_servers] = lambda: McpServers()
     with TestClient(app) as client:
+        client.headers["X-Expected-Identity"] = "guest"
         yield client, provider
 
         async def cleanup():
@@ -127,6 +133,309 @@ def test_conversation_rejects_unknown_embedding_model_before_saving(api):
     assert response.status_code == 422
     assert client.get(f"/api/conversations/{cid}").json()["messages"] == []
     assert provider.seen == []
+
+
+def test_conversations_are_isolated_between_users_and_guests(api):
+    client, _ = api
+    first_token, second_token = f"session-{uuid.uuid4()}", f"session-{uuid.uuid4()}"
+    first_user_id, second_user_id = uuid.uuid4(), uuid.uuid4()
+
+    async def seed_accounts():
+        async with get_session_factory()() as session:
+            session.add_all(
+                [
+                    User(
+                        id=first_user_id,
+                        email=f"{first_user_id}@example.test",
+                        display_name="First",
+                    ),
+                    User(
+                        id=second_user_id,
+                        email=f"{second_user_id}@example.test",
+                        display_name="Second",
+                    ),
+                ]
+            )
+            await session.flush()
+            session.add_all(
+                [
+                    AuthSession(
+                        user_id=first_user_id,
+                        token_hash=_digest(first_token),
+                        expires_at=datetime.now(UTC) + timedelta(days=1),
+                    ),
+                    AuthSession(
+                        user_id=second_user_id,
+                        token_hash=_digest(second_token),
+                        expires_at=datetime.now(UTC) + timedelta(days=1),
+                    ),
+                ]
+            )
+            await session.commit()
+
+    client.portal.call(seed_accounts)
+    client.cookies.set(SESSION_COOKIE, first_token)
+    client.headers["X-Expected-Identity"] = str(first_user_id)
+    first_conversation = client.post("/api/conversations").json()["id"]
+    client.cookies.set(SESSION_COOKIE, second_token)
+    client.headers["X-Expected-Identity"] = str(second_user_id)
+    second_conversation = client.post("/api/conversations").json()["id"]
+    client.cookies.clear()
+    client.headers["X-Expected-Identity"] = "guest"
+    guest_conversation = client.post("/api/conversations").json()["id"]
+
+    client.cookies.set(SESSION_COOKIE, first_token)
+    client.headers["X-Expected-Identity"] = str(first_user_id)
+    denied = client.get("/api/conversations", headers={"X-Expected-Identity": str(second_user_id)})
+    assert denied.status_code == 409
+    assert denied.json()["detail"]["code"] == "AUTH_STATE_CHANGED"
+    assert (
+        client.get(
+            f"/api/conversations/{first_conversation}",
+            headers={"X-Expected-Identity": str(second_user_id)},
+        ).status_code
+        == 409
+    )
+    assert [item["id"] for item in client.get("/api/conversations").json()] == [first_conversation]
+    assert client.get(f"/api/conversations/{second_conversation}").status_code == 404
+    assert client.get(f"/api/conversations/{guest_conversation}").status_code == 404
+    client.cookies.clear()
+    client.headers["X-Expected-Identity"] = "guest"
+    assert [item["id"] for item in client.get("/api/conversations").json()] == [guest_conversation]
+
+    async def remove_accounts():
+        from sqlalchemy import delete
+
+        async with get_session_factory()() as session:
+            await session.execute(delete(User).where(User.id.in_([first_user_id, second_user_id])))
+            await session.commit()
+
+    client.portal.call(remove_accounts)
+
+
+def test_stale_signed_in_identity_cannot_create_guest_conversation(api):
+    client, _ = api
+    client.headers["X-Expected-Identity"] = str(uuid.uuid4())
+    response = client.post("/api/conversations")
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "AUTH_STATE_CHANGED"
+    assert client.get("/api/conversations", headers={"X-Expected-Identity": "guest"}).json() == []
+
+
+def test_authentication_downgrade_refuses_to_expose_owned_conversations(api):
+    client, _ = api
+    user_id = uuid.uuid4()
+    conversation_id = uuid.uuid4()
+
+    async def seed_private_history():
+        async with get_session_factory()() as session:
+            session.add(User(id=user_id, email=f"{user_id}@example.test", display_name="Private"))
+            await session.flush()
+            session.add(
+                Conversation(
+                    id=conversation_id,
+                    owner_id=user_id,
+                    title="Private conversation",
+                )
+            )
+            await session.commit()
+
+    client.portal.call(seed_private_history)
+    result = subprocess.run(
+        ["uv", "run", "alembic", "downgrade", "0005"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode != 0
+    assert "Cannot downgrade authentication while user-owned conversations exist" in result.stderr
+
+    async def verify_and_cleanup():
+        async with get_session_factory()() as session:
+            conversation = await session.get(Conversation, conversation_id)
+            assert conversation.owner_id == user_id
+            await session.execute(delete(User).where(User.id == user_id))
+            await session.commit()
+
+    client.portal.call(verify_and_cleanup)
+
+
+def test_authentication_downgrade_waits_for_inflight_owned_conversation(api):
+    client, _ = api
+    user_id = uuid.uuid4()
+
+    async def exercise_race():
+        async with get_session_factory()() as writer, get_session_factory()() as observer:
+            writer.add(User(id=user_id, email=f"{user_id}@example.test", display_name="Private"))
+            await writer.flush()
+            writer.add(Conversation(owner_id=user_id))
+            await writer.flush()
+            process = await asyncio.create_subprocess_exec(
+                "uv",
+                "run",
+                "alembic",
+                "downgrade",
+                "0005",
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            try:
+                async with asyncio.timeout(30):
+                    while True:
+                        waiting = await observer.scalar(
+                            text(
+                                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity "
+                                "WHERE datname = current_database() "
+                                "AND wait_event_type = 'Lock' "
+                                "AND query LIKE 'LOCK TABLE conversations%')"
+                            )
+                        )
+                        await observer.rollback()
+                        if waiting:
+                            break
+                        assert process.returncode is None, (
+                            "Downgrade exited before waiting for lock"
+                        )
+                        await asyncio.sleep(0.1)
+                await writer.commit()
+                _, stderr = await asyncio.wait_for(process.communicate(), timeout=30)
+                assert process.returncode != 0
+                assert b"Cannot downgrade authentication while user-owned conversations" in stderr
+            finally:
+                if process.returncode is None:
+                    process.kill()
+                    await process.wait()
+                await writer.rollback()
+                await writer.execute(delete(User).where(User.id == user_id))
+                await writer.commit()
+
+    client.portal.call(exercise_race)
+
+
+def test_github_sign_in_updates_existing_credential(api, monkeypatch):
+    from app import auth
+
+    client, _ = api
+    key = Fernet.generate_key()
+    monkeypatch.setenv("GITHUB_TOKEN_ENCRYPTION_KEY", key.decode())
+    monkeypatch.setenv("GITHUB_OAUTH_CLIENT_ID", "test-client")
+    monkeypatch.setenv("GITHUB_OAUTH_CLIENT_SECRET", "test-secret")
+    monkeypatch.setenv("AUTH_COOKIE_SECURE", "false")
+    get_settings.cache_clear()
+    monkeypatch.setattr(
+        auth,
+        "_exchange_code",
+        AsyncMock(side_effect=[{"access_token": "first"}, {"access_token": "second"}]),
+    )
+    monkeypatch.setattr(
+        auth,
+        "_identity",
+        AsyncMock(return_value=("github-subject", "github-user@example.test", "Test", "test")),
+    )
+
+    async def insert_expired_flow():
+        async with get_session_factory()() as session:
+            session.add(
+                OAuthFlow(
+                    state_hash=_digest("expired-state"),
+                    browser_hash=_digest("expired-browser"),
+                    provider="github",
+                    mode="login",
+                    expires_at=datetime.now(UTC) - timedelta(minutes=1),
+                )
+            )
+            await session.commit()
+
+    client.portal.call(insert_expired_flow)
+
+    def sign_in():
+        response = client.get("/api/auth/github/start", follow_redirects=False)
+
+        async def expired_flows():
+            async with get_session_factory()() as session:
+                return await session.scalar(
+                    select(OAuthFlow.state_hash).where(
+                        OAuthFlow.state_hash == _digest("expired-state")
+                    )
+                )
+
+        assert client.portal.call(expired_flows) is None
+        state = parse_qs(urlparse(response.headers["location"]).query)["state"][0]
+        callback = client.get(
+            "/api/auth/github/callback",
+            params={"code": "test-code", "state": state},
+            follow_redirects=False,
+        )
+        assert "auth=signed_in" in callback.headers["location"]
+        return client.get("/api/auth/me").json()["user"]["id"]
+
+    first_user = sign_in()
+
+    async def insert_expired_session():
+        async with get_session_factory()() as session:
+            session.add(
+                AuthSession(
+                    user_id=uuid.UUID(first_user),
+                    token_hash=_digest("expired-session"),
+                    expires_at=datetime.now(UTC) - timedelta(minutes=1),
+                )
+            )
+            await session.commit()
+
+    client.portal.call(insert_expired_session)
+    assert client.post("/api/auth/logout").status_code == 204
+    assert sign_in() == first_user
+
+    async def verify_and_cleanup():
+        async with get_session_factory()() as session:
+            assert (
+                await session.scalar(
+                    select(AuthSession).where(AuthSession.token_hash == _digest("expired-session"))
+                )
+                is None
+            )
+            credential = await session.get(auth.GitHubCredential, uuid.UUID(first_user))
+            assert Fernet(key).decrypt(credential.access_token.encode()) == b"second"
+            session.add(
+                OAuthIdentity(
+                    user_id=uuid.UUID(first_user),
+                    provider="google",
+                    subject="google-subject",
+                )
+            )
+            await session.commit()
+
+    client.portal.call(verify_and_cleanup)
+
+    class GitHubResponse:
+        is_error = False
+        status_code = 204
+
+    class GitHubClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def request(self, method, url, **kwargs):
+            assert method == "DELETE"
+            assert url == "https://api.github.com/applications/test-client/grant"
+            assert kwargs["json"] == {"access_token": "second"}
+            return GitHubResponse()
+
+    monkeypatch.setattr(auth.httpx, "AsyncClient", lambda **_kwargs: GitHubClient())
+    assert (
+        client.delete("/api/auth/github", headers={"X-Expected-Identity": first_user}).status_code
+        == 204
+    )
+
+    async def remove_user():
+        async with get_session_factory()() as session:
+            await session.execute(delete(User).where(User.id == uuid.UUID(first_user)))
+            await session.commit()
+
+    client.portal.call(remove_user)
 
 
 class KnowledgeModel(GenericFakeChatModel):
@@ -343,6 +652,8 @@ def test_stopped_stream_saves_user_and_releases_conversation(api):
                 session,
                 ModelRegistry(["fake"], lambda _: provider),
                 McpServers(),
+                None,
+                "guest",
             )
             stream = response.body_iterator
             await anext(stream)

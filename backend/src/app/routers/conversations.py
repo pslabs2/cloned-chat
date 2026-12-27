@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from typing import Annotated, Literal
 
 import anyio
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import select
@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import flag_modified
 
 from .. import conversations as service
+from ..auth import AuthenticatedUser, get_optional_user, require_expected_identity
 from ..config import get_settings
 from ..context import ContextBudgetExceeded
 from ..database import get_session
@@ -24,11 +25,13 @@ from ..models import Conversation
 from ..retrieval import retrieve_older
 from ..schemas import Message as LlmMessage
 from ..schemas import validate_embedding_model
-from .chat import Mcp, Registry, _sse
+from .chat import Mcp, Registry, _sse, resolve_chat_provider
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/conversations", tags=["conversations"])
 Session = Annotated[AsyncSession, Depends(get_session)]
+CurrentUser = Annotated[AuthenticatedUser | None, Depends(get_optional_user)]
+ExpectedIdentity = Annotated[str, Header(alias="X-Expected-Identity", min_length=1)]
 
 
 class ConversationOut(BaseModel):
@@ -96,8 +99,11 @@ class Generate(BaseModel):
 
 
 @router.post("", response_model=ConversationOut, status_code=201)
-async def create(session: Session) -> Conversation:
-    conversation = Conversation()
+async def create(
+    session: Session, user: CurrentUser, expected_identity: ExpectedIdentity
+) -> Conversation:
+    require_expected_identity(expected_identity, user)
+    conversation = Conversation(owner_id=user.id if user else None)
     session.add(conversation)
     await session.commit()
     await session.refresh(conversation)
@@ -105,15 +111,30 @@ async def create(session: Session) -> Conversation:
 
 
 @router.get("", response_model=list[ConversationOut])
-async def list_conversations(session: Session) -> list[Conversation]:
-    result = await session.scalars(select(Conversation).order_by(Conversation.updated_at.desc()))
+async def list_conversations(
+    session: Session, user: CurrentUser, expected_identity: ExpectedIdentity
+) -> list[Conversation]:
+    require_expected_identity(expected_identity, user)
+    result = await session.scalars(
+        select(Conversation)
+        .where(Conversation.owner_id == (user.id if user else None))
+        .order_by(Conversation.updated_at.desc())
+    )
     return list(result)
 
 
 @router.get("/{conversation_id}", response_model=ConversationDetail)
-async def get(conversation_id: uuid.UUID, session: Session) -> ConversationDetail:
+async def get(
+    conversation_id: uuid.UUID,
+    session: Session,
+    user: CurrentUser,
+    expected_identity: ExpectedIdentity,
+) -> ConversationDetail:
+    require_expected_identity(expected_identity, user)
     await service.recover_stale(session)
-    conversation = await service.get_conversation(session, conversation_id)
+    conversation = await service.get_conversation(
+        session, conversation_id, user.id if user else None
+    )
     messages = await service.get_messages(session, conversation_id)
     return ConversationDetail(
         **ConversationOut.model_validate(conversation).model_dump(),
@@ -122,8 +143,17 @@ async def get(conversation_id: uuid.UUID, session: Session) -> ConversationDetai
 
 
 @router.patch("/{conversation_id}", response_model=ConversationOut)
-async def rename(conversation_id: uuid.UUID, body: Rename, session: Session) -> Conversation:
-    conversation = await service.get_conversation(session, conversation_id, lock=True)
+async def rename(
+    conversation_id: uuid.UUID,
+    body: Rename,
+    session: Session,
+    user: CurrentUser,
+    expected_identity: ExpectedIdentity,
+) -> Conversation:
+    require_expected_identity(expected_identity, user)
+    conversation = await service.get_conversation(
+        session, conversation_id, user.id if user else None, lock=True
+    )
     if body.title is not None:
         conversation.title = body.title
     if body.is_pinned is not None:
@@ -139,9 +169,17 @@ async def rename(conversation_id: uuid.UUID, body: Rename, session: Session) -> 
 
 
 @router.delete("/{conversation_id}", status_code=204)
-async def delete(conversation_id: uuid.UUID, session: Session) -> Response:
+async def delete(
+    conversation_id: uuid.UUID,
+    session: Session,
+    user: CurrentUser,
+    expected_identity: ExpectedIdentity,
+) -> Response:
+    require_expected_identity(expected_identity, user)
     await service.recover_stale(session)
-    conversation = await service.get_conversation(session, conversation_id, lock=True)
+    conversation = await service.get_conversation(
+        session, conversation_id, user.id if user else None, lock=True
+    )
     if any(m.status == "streaming" for m in await service.get_messages(session, conversation_id)):
         raise HTTPException(409, "Conversation has a response in progress")
     await session.delete(conversation)
@@ -151,14 +189,27 @@ async def delete(conversation_id: uuid.UUID, session: Session) -> Response:
 
 @router.post("/{conversation_id}/messages")
 async def generate(
-    conversation_id: uuid.UUID, body: Generate, session: Session, registry: Registry, mcp: Mcp
+    conversation_id: uuid.UUID,
+    body: Generate,
+    session: Session,
+    registry: Registry,
+    mcp: Mcp,
+    user: CurrentUser,
+    expected_identity: ExpectedIdentity,
 ) -> StreamingResponse:
+    require_expected_identity(expected_identity, user)
     if body.retry == (body.content is not None):
         raise HTTPException(422, "Provide content or request a retry")
+    provider_error = None
     try:
-        model_id = registry.resolve(body.model)
+        _, provider = await resolve_chat_provider(body.model, registry, mcp, user)
     except UnknownModelError:
         raise HTTPException(422, f"Unknown model: {body.model}") from None
+    except HTTPException:
+        raise
+    except Exception as exc:
+        provider_error = exc
+        provider = None
     try:
         servers = mcp.resolve(body.mcp_servers)
     except UnknownMcpServerError as exc:
@@ -168,20 +219,21 @@ async def generate(
     except ValueError as exc:
         raise HTTPException(422, f"{exc}") from None
     await service.recover_stale(session)
-    message_id, history = await service.start_generation(session, conversation_id, body.content)
-    provider_error = None
-    try:
-        provider = registry.get(model_id)
-        if hasattr(provider, "preflight"):
-            await provider.preflight(
-                [LlmMessage(role=m.role, content=m.content) for m in history], servers
-            )
-    except ContextBudgetExceeded:
-        await service.finish_generation(message_id, "", "failed")
-        raise HTTPException(400, detail={"code": "CONTEXT_BUDGET_EXCEEDED"}) from None
-    except Exception as exc:
-        provider_error = exc
-        provider = None
+    message_id, history = await service.start_generation(
+        session, conversation_id, body.content, user.id if user else None
+    )
+    if provider is not None:
+        try:
+            if hasattr(provider, "preflight"):
+                await provider.preflight(
+                    [LlmMessage(role=m.role, content=m.content) for m in history], servers
+                )
+        except ContextBudgetExceeded:
+            await service.finish_generation(message_id, "", "failed")
+            raise HTTPException(400, detail={"code": "CONTEXT_BUDGET_EXCEEDED"}) from None
+        except Exception as exc:
+            provider_error = exc
+            provider = None
 
     async def events():
         heartbeat = asyncio.create_task(service.heartbeat(message_id))

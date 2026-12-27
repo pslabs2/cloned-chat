@@ -13,27 +13,29 @@ export function PrivacyPolicy() {
         <section>
           <h2>Sign-in and authentication</h2>
           <p>
-            The chat application does not implement Google or GitHub OAuth, collect OAuth profile
-            information, or store user accounts, passwords, OAuth tokens, or login sessions.
-            An access service in front of the application may independently require sign-in and
-            receive information from your identity provider. Consult that service and Google or
-            GitHub for their data practices; this application cannot describe what they collect
-            or retain.
+            When configured, the application supports sign-in with Google or GitHub. It stores
+            your verified email address, display name, provider identifier, and, for GitHub, your
+            login name. It stores session information and uses a browser cookie to keep you signed
+            in. GitHub access and refresh tokens are encrypted in the database; the application
+            does not receive your provider password. Google and GitHub handle authentication under
+            their own privacy practices. An access service in front of the application may also
+            independently require sign-in.
           </p>
         </section>
 
         <section>
           <h2>Guest use and conversation history</h2>
           <p>
-            The application has no built-in sign-in or private guest mode. Conversations created
-            through the chat are saved on the server, including messages, titles, timestamps,
-            status, and pin state. Starting a new chat, closing the browser, or leaving the site
-            does not delete them.
+            Conversations created through the chat are saved on the server, including messages,
+            titles, timestamps, status, and pin state. Starting a new chat, closing the browser,
+            or leaving the site does not delete them.
           </p>
           <p>
-            History is shared: anyone with access to the application API can read, change, or
-            delete all conversations. Do not assume a conversation is private from other users
-            or operators.
+            Signed-in conversations are associated with your account and separated from other
+            accounts and guest history. Guest conversations are shared: anyone with guest access
+            to the application can read, change, or delete them. Existing conversations from
+            before account support remain guest conversations. Operators with access to the
+            application infrastructure or database may access stored information.
           </p>
         </section>
 
@@ -54,9 +56,9 @@ export function PrivacyPolicy() {
             When you send a message, the selected model receives your prompt and relevant context,
             which can include recent and retrieved messages, system instructions, tool definitions
             and results, and approved knowledge-base excerpts. Available models depend on the
-            deployment and can include external providers such as Google Gemini or an Ollama
-            server. External providers process the information under their own terms and policies;
-            their retention and use are outside this application’s control.
+            deployment and can include external providers such as Google Gemini, GitHub Copilot,
+            or an Ollama server. External providers process the information under their own terms
+            and policies; their retention and use are outside this application’s control.
           </p>
           <p>
             If enabled, tools may send model-generated requests to configured services and return
@@ -68,10 +70,10 @@ export function PrivacyPolicy() {
         <section>
           <h2>GitHub Copilot and subscriptions</h2>
           <p>
-            The chat application does not currently integrate with GitHub Copilot, connect a
-            Copilot account, or use your Copilot subscription. Selecting a model in this app does
-            not sign you in to Copilot. Any separate use of Copilot is governed by GitHub’s terms
-            and privacy practices.
+            If you sign in with or connect GitHub and have access to Copilot models, you can
+            choose an available Copilot model. Copilot requests use your GitHub authorization and
+            may count toward your own usage allowance. GitHub processes those requests under its
+            terms and privacy practices. Other models do not require a Copilot subscription.
           </p>
         </section>
 

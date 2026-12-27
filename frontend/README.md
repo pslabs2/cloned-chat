@@ -56,7 +56,8 @@ instead of loading external content. User messages remain plain text.
 
 ## Conversation sidebar
 
-Conversation history is shared by all clients. Pinned conversations appear first;
+Signed-in conversation history is separated by account; guest history is shared by guests.
+Pinned conversations appear first;
 the remaining history is sorted by last update and grouped into local-calendar
 Today, Yesterday, Previous 7 days, Previous 30 days, and Older sections.
 Pinning does not change a conversation's update timestamp. Row action popovers
@@ -74,3 +75,5 @@ For desktop and mobile interaction checks, start `npm run dev`, then open
 `/tests/sidebar.browser.html` at each viewport size. The fixture exercises real
 sidebar components with in-memory callbacks and reports success in the console
 and `document.documentElement.dataset.tests`; it makes no backend requests.
+Open `/tests/chat-identity.browser.html` to check history loading and stale
+responses across account changes; it uses mocked history requests.
