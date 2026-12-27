@@ -10,6 +10,7 @@ export function useChat(
   mcpServers?: string[],
   embeddingModel?: string,
   expectedIdentity: string | null = null,
+  enabled = true,
 ) {
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [conversationId, setConversationId] = useState<string | null>(null)
@@ -26,7 +27,7 @@ export function useChat(
     const generation = stateGenerationRef.current
     setHistoryLoading(true)
     try {
-      const items = await listConversations()
+      const items = await listConversations(expectedIdentity)
       if (generation === stateGenerationRef.current) {
         setConversations(items)
         setHistoryError(null)
@@ -36,11 +37,12 @@ export function useChat(
     } finally {
       if (generation === stateGenerationRef.current) setHistoryLoading(false)
     }
-  }, [])
+  }, [expectedIdentity])
   useEffect(() => {
+    if (!enabled) return
     let active = true
     const generation = stateGenerationRef.current
-    listConversations()
+    listConversations(expectedIdentity)
       .then((items) => {
         if (active && generation === stateGenerationRef.current) setConversations(items)
       })
@@ -51,14 +53,14 @@ export function useChat(
         if (active && generation === stateGenerationRef.current) setHistoryLoading(false)
       })
     return () => { active = false }
-  }, [])
+  }, [enabled, expectedIdentity])
 
   const open = useCallback(async (id: string) => {
     const generation = stateGenerationRef.current
     setBusy(true)
     setError(null)
     try {
-      const conversation = await getConversation(id)
+      const conversation = await getConversation(id, expectedIdentity)
       if (generation === stateGenerationRef.current) {
         setConversationId(id)
         setMessages(conversation.messages)
@@ -68,7 +70,7 @@ export function useChat(
     } finally {
       if (generation === stateGenerationRef.current) setBusy(false)
     }
-  }, [])
+  }, [expectedIdentity])
 
   useEffect(() => {
     if (!conversationId || isStreaming || !messages.some((m) => m.status === 'streaming')) return
@@ -131,7 +133,7 @@ export function useChat(
       }
       if (id && generation === stateGenerationRef.current) {
         try {
-          const conversation = await getConversation(id)
+          const conversation = await getConversation(id, expectedIdentity)
           if (generation === stateGenerationRef.current) {
             setMessages((previous) => conversation.messages.map((message, index) => {
               if (index !== conversation.messages.length - 1 || message.role !== 'assistant') return message
@@ -197,9 +199,8 @@ export function useChat(
     if (previousIdentityRef.current !== expectedIdentity) {
       previousIdentityRef.current = expectedIdentity
       clearPrivateState()
-      void refresh()
     }
-  }, [clearPrivateState, expectedIdentity, refresh])
+  }, [clearPrivateState, expectedIdentity])
 
   return {
     conversations, conversationId, messages, isStreaming, busy, error, open, rename, remove, pin,

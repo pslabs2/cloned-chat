@@ -50,6 +50,11 @@ export function AccountMenu({
                 ? `GitHub connected${auth.github.login ? ` as @${auth.github.login}` : ''}`
                 : 'GitHub not connected'}
             </p>
+            {auth.github?.connected && (
+              <Button className="account-action" variant="ghost" disabled={busy} onClick={onConnectGitHub}>
+                <Link2 size={16} aria-hidden /> Reauthorize GitHub
+              </Button>
+            )}
             {auth.github?.connected
               ? auth.github.can_disconnect
                 ? <Button className="account-action" variant="ghost" disabled={busy} onClick={onDisconnectGitHub}>

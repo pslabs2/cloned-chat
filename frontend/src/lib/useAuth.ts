@@ -46,7 +46,7 @@ export function useAuth(
     authRef.current = result
     setAuth(result)
     if (!result.github?.connected) clearCopilotModels()
-    await refreshModels()
+    void refreshModels().catch(() => setError('Models could not be refreshed.'))
   }, [clearCopilotModels, refreshModels])
 
   useEffect(() => {

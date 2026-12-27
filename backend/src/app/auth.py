@@ -70,6 +70,8 @@ async def get_optional_user(request: Request) -> AuthenticatedUser | None:
     token = request.cookies.get(SESSION_COOKIE)
     if not token:
         return None
+    if not get_settings().auth_account_access_enabled:
+        raise HTTPException(503, "Account access is temporarily unavailable")
     async with get_session_factory()() as session:
         auth_session = await session.scalar(
             select(AuthSession).where(
@@ -134,6 +136,8 @@ async def _start_flow(
     session: AsyncSession,
     settings: Settings,
 ) -> RedirectResponse:
+    if not settings.auth_account_access_enabled:
+        raise HTTPException(503, "Account access is temporarily unavailable")
     client_id, _ = _client_credentials(provider, settings)
     if mode == "link" and user is None:
         raise HTTPException(401, "Sign in before connecting GitHub")
@@ -313,6 +317,8 @@ async def _complete_flow(
     session: AsyncSession,
     settings: Settings,
 ) -> str:
+    if not settings.auth_account_access_enabled:
+        raise HTTPException(503, "Account access is temporarily unavailable")
     browser = request.cookies.get(FLOW_COOKIE)
     flow = await session.get(OAuthFlow, _digest(state))
     if (
@@ -415,6 +421,9 @@ async def oauth_callback(
     if result != "connected":
         token = secrets.token_urlsafe(32)
         user_id = uuid.UUID(result)
+        await session.execute(
+            delete(AuthSession).where(AuthSession.expires_at <= datetime.now(UTC))
+        )
         session.add(
             AuthSession(
                 user_id=user_id,
@@ -496,7 +505,9 @@ async def disconnect_github(
             OAuthIdentity.user_id == user.id, OAuthIdentity.provider == "github"
         )
     )
-    credential = await session.get(GitHubCredential, user.id)
+    credential = await session.get(
+        GitHubCredential, user.id, with_for_update=True, populate_existing=True
+    )
     if identity is None:
         raise HTTPException(404, "GitHub is not connected")
     if credential is not None:
@@ -538,7 +549,7 @@ async def get_github_access_token(
         if (
             credential.expires_at is None
             or credential.expires_at > now + timedelta(minutes=5)
-            or credential.refresh_token is None
+            or (credential.refresh_token is None and credential.expires_at > now)
         ):
             return cipher.decrypt(credential.access_token.encode()).decode()
         refresh_token = (

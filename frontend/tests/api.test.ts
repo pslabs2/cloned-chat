@@ -1,12 +1,26 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 import {
-  connectGitHub, deleteConversation, disconnectGitHub, fetchApiVersion, fetchModels, listConversations,
+  connectGitHub, deleteConversation, disconnectGitHub, fetchApiVersion, fetchModels, getConversation, listConversations,
   pinConversation, renameConversation, streamChat,
 } from '../src/lib/api.ts'
 
 const originalFetch = globalThis.fetch
 afterEach(() => { globalThis.fetch = originalFetch })
+
+test('history reads send the displayed account identity', async () => {
+  const calls: { url: string; identity: string | null }[] = []
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), identity: new Headers(init?.headers).get('X-Expected-Identity') })
+    return Response.json([])
+  }
+  await listConversations('account-a')
+  await getConversation('c1', 'account-a')
+  assert.deepEqual(calls, [
+    { url: '/api/conversations', identity: 'account-a' },
+    { url: '/api/conversations/c1', identity: 'account-a' },
+  ])
+})
 
 test('GitHub link and disconnect send the displayed account identity', async () => {
   const calls: { url: string; method: string | undefined; identity: string | null }[] = []

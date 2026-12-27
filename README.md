@@ -83,6 +83,11 @@ route callback paths through that same public host and proxy `/api/*` to the bac
 `https://<app-host>/api/auth/github/callback` as the respective provider callback URLs; using a
 separate backend hostname for callbacks will prevent OAuth state validation from receiving its
 cookie.
+**First authenticated deployment requires a maintenance cutover:** stop and isolate all old
+backend instances before enabling account access, then follow the full cutover procedure in
+`backend/README.md`. `AUTH_ACCOUNT_ACCESS_ENABLED` defaults to `false` and must remain disabled
+until that verification is complete. A rolling deployment over an ownership-unaware version can
+expose private history.
 The cloned-chat `deploy/values.yaml` now references this Secret; copy that `envFrom` entry into
 `apps/cloned-chat/values.yaml` in `pslabs2/infra` after onboarding, and create the Secret outside
 Git before syncing. Keep the Fernet encryption key stable and back it up separately: rotating it

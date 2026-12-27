@@ -34,6 +34,7 @@ Configure these backend environment variables:
 | `OAUTH_REDIRECT_BASE_URL` | Browser-visible frontend/API-proxy origin used for provider callbacks |
 | `AUTH_FRONTEND_URL` | Frontend origin to return to after OAuth; use the same host as the API proxy |
 | `AUTH_COOKIE_SECURE` | Set `true` behind HTTPS; use `false` only for local HTTP development |
+| `AUTH_ACCOUNT_ACCESS_ENABLED` | Defaults to `false`; enable account access only after the maintenance cutover below |
 | `GITHUB_TOKEN_ENCRYPTION_KEY` | Fernet key encrypting GitHub access/refresh tokens in the database |
 
 Generate the encryption key with
@@ -49,7 +50,7 @@ Register
 applications. GitHub OAuth credentials are only used on the backend; the frontend receives no
 access or refresh token.
 
-Chat and conversation mutations, as well as GitHub link and disconnect requests, require an
+Chat and conversation reads and mutations, as well as GitHub link and disconnect requests, require an
 `X-Expected-Identity` header containing the signed-in user ID from `/api/auth/me`, or `guest` for
 guest chat. A mismatch returns `409 AUTH_STATE_CHANGED`; clients must not retry as a guest without
 the user's explicit acknowledgement. GitHub linking starts with a POST to `/api/auth/github/link`,
@@ -62,6 +63,17 @@ credential; SDK logged-in-user and shared credential fallbacks are disabled. The
 isolated, temporary SDK session in empty mode, disables SDK filesystem/terminal/code tools and
 memory, and exposes only the app's approved RAG tools plus MCP tools selected for the request.
 Gemini, Ollama, guest chat, and other configured providers do not depend on Copilot access.
+
+**First authenticated deployment requires a maintenance cutover.** Before deploying, prevent
+traffic to the old backend and stop every old backend instance, including workers and manually
+run replicas; an old backend can read all conversations regardless of ownership. Leave
+`AUTH_ACCOUNT_ACCESS_ENABLED=false` in all new backend instances, run migration `0006`, and
+deploy the new image. Verify that no ownership-unaware instance can connect to the database or
+receive traffic. Only then set `AUTH_ACCOUNT_ACCESS_ENABLED=true` in the authoritative infra
+configuration and roll out the new backends. Restore traffic after every serving instance has the
+new image. The gate prevents account sessions while disabled, but does not stop or isolate old
+backends; operators must enforce the maintenance window and verify the cutover. Never roll back
+to an ownership-unaware backend while private conversations exist.
 
 At deployment, create a `cloned-chat-auth` Secret with the OAuth client IDs/secrets and encryption
 key, then add it to the backend's `envFrom` in `pslabs2/infra/apps/cloned-chat/values.yaml`.

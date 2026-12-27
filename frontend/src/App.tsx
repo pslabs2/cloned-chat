@@ -34,7 +34,7 @@ export default function App() {
   } = useModels()
   const auth = useAuth(refreshModels, clearCopilotModels)
   const mcp = useMcpServers()
-  const chat = useChat(selected, mcp.enabled, embeddingModel, auth.auth.user?.id ?? null)
+  const chat = useChat(selected, mcp.enabled, embeddingModel, auth.auth.user?.id ?? null, !auth.loading && !auth.sessionExpired)
   const [sidebar, setSidebar] = useState(true)
   const { theme, setTheme } = useTheme()
   const locked = auth.loading || auth.sessionExpired || chat.isStreaming || chat.busy || chat.messages.some((m) => m.status === 'streaming')

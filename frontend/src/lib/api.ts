@@ -51,13 +51,14 @@ const signalIdentityChange = () => {
   if (typeof window !== 'undefined') window.dispatchEvent(new Event(AUTH_STATE_CHANGED_EVENT))
 }
 
-export const listConversations = () => request<Conversation[]>('/api/conversations')
+export const listConversations = (expectedIdentity?: string | null) =>
+  request<Conversation[]>('/api/conversations', { headers: identityHeaders(expectedIdentity) })
 export const createConversation = (expectedIdentity?: string | null, signal?: AbortSignal) =>
   request<Conversation>('/api/conversations', {
     method: 'POST', headers: identityHeaders(expectedIdentity), signal,
   })
-export const getConversation = (id: string) =>
-  request<ConversationDetail>(`/api/conversations/${id}`)
+export const getConversation = (id: string, expectedIdentity?: string | null) =>
+  request<ConversationDetail>(`/api/conversations/${id}`, { headers: identityHeaders(expectedIdentity) })
 export const renameConversation = (id: string, title: string, expectedIdentity?: string | null) =>
   request<Conversation>(`/api/conversations/${id}`, {
     method: 'PATCH',

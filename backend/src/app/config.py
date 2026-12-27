@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     google_oauth_client_secret: SecretStr | None = None
     github_oauth_client_id: str = ""
     github_oauth_client_secret: SecretStr | None = None
+    auth_account_access_enabled: bool = False
     oauth_redirect_base_url: str = "http://localhost:8000"
     auth_frontend_url: str = "http://localhost:5173"
     auth_cookie_secure: bool = True

@@ -48,6 +48,7 @@ class Provider:
 @pytest.fixture
 def api(monkeypatch):
     monkeypatch.setenv("DATABASE_URL", os.environ["TEST_DATABASE_URL"])
+    monkeypatch.setenv("AUTH_ACCOUNT_ACCESS_ENABLED", "true")
     get_settings.cache_clear()
     get_session_factory.cache_clear()
     subprocess.run(["uv", "run", "alembic", "upgrade", "head"], check=True)
@@ -185,6 +186,16 @@ def test_conversations_are_isolated_between_users_and_guests(api):
 
     client.cookies.set(SESSION_COOKIE, first_token)
     client.headers["X-Expected-Identity"] = str(first_user_id)
+    denied = client.get("/api/conversations", headers={"X-Expected-Identity": str(second_user_id)})
+    assert denied.status_code == 409
+    assert denied.json()["detail"]["code"] == "AUTH_STATE_CHANGED"
+    assert (
+        client.get(
+            f"/api/conversations/{first_conversation}",
+            headers={"X-Expected-Identity": str(second_user_id)},
+        ).status_code
+        == 409
+    )
     assert [item["id"] for item in client.get("/api/conversations").json()] == [first_conversation]
     assert client.get(f"/api/conversations/{second_conversation}").status_code == 404
     assert client.get(f"/api/conversations/{guest_conversation}").status_code == 404
@@ -208,7 +219,7 @@ def test_stale_signed_in_identity_cannot_create_guest_conversation(api):
     response = client.post("/api/conversations")
     assert response.status_code == 409
     assert response.json()["detail"]["code"] == "AUTH_STATE_CHANGED"
-    assert client.get("/api/conversations").json() == []
+    assert client.get("/api/conversations", headers={"X-Expected-Identity": "guest"}).json() == []
 
 
 def test_authentication_downgrade_refuses_to_expose_owned_conversations(api):
@@ -359,11 +370,30 @@ def test_github_sign_in_updates_existing_credential(api, monkeypatch):
         return client.get("/api/auth/me").json()["user"]["id"]
 
     first_user = sign_in()
+
+    async def insert_expired_session():
+        async with get_session_factory()() as session:
+            session.add(
+                AuthSession(
+                    user_id=uuid.UUID(first_user),
+                    token_hash=_digest("expired-session"),
+                    expires_at=datetime.now(UTC) - timedelta(minutes=1),
+                )
+            )
+            await session.commit()
+
+    client.portal.call(insert_expired_session)
     assert client.post("/api/auth/logout").status_code == 204
     assert sign_in() == first_user
 
     async def verify_and_cleanup():
         async with get_session_factory()() as session:
+            assert (
+                await session.scalar(
+                    select(AuthSession).where(AuthSession.token_hash == _digest("expired-session"))
+                )
+                is None
+            )
             credential = await session.get(auth.GitHubCredential, uuid.UUID(first_user))
             assert Fernet(key).decrypt(credential.access_token.encode()) == b"second"
             session.add(

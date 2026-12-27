@@ -111,7 +111,10 @@ async def create(
 
 
 @router.get("", response_model=list[ConversationOut])
-async def list_conversations(session: Session, user: CurrentUser) -> list[Conversation]:
+async def list_conversations(
+    session: Session, user: CurrentUser, expected_identity: ExpectedIdentity
+) -> list[Conversation]:
+    require_expected_identity(expected_identity, user)
     result = await session.scalars(
         select(Conversation)
         .where(Conversation.owner_id == (user.id if user else None))
@@ -122,8 +125,12 @@ async def list_conversations(session: Session, user: CurrentUser) -> list[Conver
 
 @router.get("/{conversation_id}", response_model=ConversationDetail)
 async def get(
-    conversation_id: uuid.UUID, session: Session, user: CurrentUser
+    conversation_id: uuid.UUID,
+    session: Session,
+    user: CurrentUser,
+    expected_identity: ExpectedIdentity,
 ) -> ConversationDetail:
+    require_expected_identity(expected_identity, user)
     await service.recover_stale(session)
     conversation = await service.get_conversation(
         session, conversation_id, user.id if user else None
