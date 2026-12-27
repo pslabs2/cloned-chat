@@ -10,8 +10,8 @@ from urllib.parse import urlencode
 
 import httpx
 from cryptography.fernet import Fernet, InvalidToken
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from fastapi.responses import RedirectResponse
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
+from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -177,13 +177,18 @@ async def start_login(
     return await _start_flow(provider, "login", None, session, settings)
 
 
-@router.get("/github/link")
+@router.post("/github/link")
 async def start_github_link(
     session: Session,
     settings: Annotated[Settings, Depends(get_settings)],
-    user: Annotated[AuthenticatedUser, Depends(get_required_user)],
-) -> RedirectResponse:
-    return await _start_flow("github", "link", user, session, settings)
+    user: Annotated[AuthenticatedUser | None, Depends(get_optional_user)],
+    expected_identity: Annotated[str, Header(alias="X-Expected-Identity", min_length=1)],
+) -> JSONResponse:
+    require_expected_identity(expected_identity, user)
+    flow = await _start_flow("github", "link", user, session, settings)
+    response = JSONResponse({"url": flow.headers["location"]})
+    response.headers.append("set-cookie", flow.headers["set-cookie"])
+    return response
 
 
 async def _exchange_code(provider: Provider, code: str, settings: Settings) -> dict:
@@ -473,8 +478,12 @@ async def logout(
 async def disconnect_github(
     session: Session,
     settings: Annotated[Settings, Depends(get_settings)],
-    user: Annotated[AuthenticatedUser, Depends(get_required_user)],
+    user: Annotated[AuthenticatedUser | None, Depends(get_optional_user)],
+    expected_identity: Annotated[str, Header(alias="X-Expected-Identity", min_length=1)],
 ) -> Response:
+    require_expected_identity(expected_identity, user)
+    if user is None:
+        raise HTTPException(401, "Sign in is required")
     google_identity = await session.scalar(
         select(OAuthIdentity).where(
             OAuthIdentity.user_id == user.id, OAuthIdentity.provider == "google"

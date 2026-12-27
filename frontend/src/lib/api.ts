@@ -133,8 +133,14 @@ export interface AuthInfo {
 
 export const fetchAuth = () => request<AuthInfo>('/api/auth/me')
 export const signOut = () => request<void>('/api/auth/logout', { method: 'POST' })
-export const disconnectGitHub = () =>
-  request<void>('/api/auth/github', { method: 'DELETE' })
+export const connectGitHub = (expectedIdentity: string) =>
+  request<{ url: string }>('/api/auth/github/link', {
+    method: 'POST', headers: identityHeaders(expectedIdentity),
+  })
+export const disconnectGitHub = (expectedIdentity: string) =>
+  request<void>('/api/auth/github', {
+    method: 'DELETE', headers: identityHeaders(expectedIdentity),
+  })
 
 export interface McpServerInfo {
   /** Sent back in `mcp_servers` to let the agent use this server's tools. */

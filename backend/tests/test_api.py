@@ -108,6 +108,60 @@ def test_chat_rejects_a_stale_expected_identity() -> None:
     assert response.json()["detail"]["code"] == "AUTH_STATE_CHANGED"
 
 
+def test_github_account_actions_reject_stale_identity(monkeypatch) -> None:
+    from app import auth
+    from app.database import get_session
+
+    user = auth.AuthenticatedUser(uuid.uuid4(), "user@example.test", "User")
+    session = AsyncMock()
+    start_flow = AsyncMock()
+    monkeypatch.setattr(auth, "_start_flow", start_flow)
+    app.dependency_overrides[auth.get_optional_user] = lambda: user
+    app.dependency_overrides[get_session] = lambda: session
+    try:
+        for method, url in [
+            ("POST", "/api/auth/github/link"),
+            ("DELETE", "/api/auth/github"),
+        ]:
+            response = client.request(
+                url=url, method=method, headers={"X-Expected-Identity": str(uuid.uuid4())}
+            )
+            assert response.status_code == 409
+            assert response.json()["detail"]["code"] == "AUTH_STATE_CHANGED"
+        start_flow.assert_not_awaited()
+        session.scalar.assert_not_awaited()
+    finally:
+        app.dependency_overrides.pop(auth.get_optional_user)
+        app.dependency_overrides.pop(get_session)
+
+
+def test_github_link_returns_authorization_url_and_flow_cookie(monkeypatch) -> None:
+    from fastapi.responses import RedirectResponse
+
+    from app import auth
+    from app.database import get_session
+
+    user = auth.AuthenticatedUser(uuid.uuid4(), "user@example.test", "User")
+    flow = RedirectResponse("https://github.com/login/oauth/authorize?state=test")
+    flow.set_cookie(auth.FLOW_COOKIE, "browser-secret", httponly=True, samesite="lax")
+    start_flow = AsyncMock(return_value=flow)
+    monkeypatch.setattr(auth, "_start_flow", start_flow)
+    app.dependency_overrides[auth.get_optional_user] = lambda: user
+    app.dependency_overrides[get_session] = lambda: AsyncMock()
+    try:
+        response = client.post(
+            "/api/auth/github/link", headers={"X-Expected-Identity": str(user.id)}
+        )
+        assert response.status_code == 200
+        assert response.json()["url"] == "https://github.com/login/oauth/authorize?state=test"
+        assert "httponly" in response.headers["set-cookie"].lower()
+        assert response.cookies[auth.FLOW_COOKIE] == "browser-secret"
+        start_flow.assert_awaited_once()
+    finally:
+        app.dependency_overrides.pop(auth.get_optional_user)
+        app.dependency_overrides.pop(get_session)
+
+
 def test_google_oauth_code_exchange_includes_authorization_grant_type(monkeypatch) -> None:
     from app import auth
 

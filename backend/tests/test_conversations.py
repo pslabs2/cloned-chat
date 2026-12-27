@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 import subprocess
@@ -248,6 +249,58 @@ def test_authentication_downgrade_refuses_to_expose_owned_conversations(api):
     client.portal.call(verify_and_cleanup)
 
 
+def test_authentication_downgrade_waits_for_inflight_owned_conversation(api):
+    client, _ = api
+    user_id = uuid.uuid4()
+
+    async def exercise_race():
+        async with get_session_factory()() as writer, get_session_factory()() as observer:
+            writer.add(User(id=user_id, email=f"{user_id}@example.test", display_name="Private"))
+            await writer.flush()
+            writer.add(Conversation(owner_id=user_id))
+            await writer.flush()
+            process = await asyncio.create_subprocess_exec(
+                "uv",
+                "run",
+                "alembic",
+                "downgrade",
+                "0005",
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            try:
+                async with asyncio.timeout(30):
+                    while True:
+                        waiting = await observer.scalar(
+                            text(
+                                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity "
+                                "WHERE datname = current_database() "
+                                "AND wait_event_type = 'Lock' "
+                                "AND query LIKE 'LOCK TABLE conversations%')"
+                            )
+                        )
+                        await observer.rollback()
+                        if waiting:
+                            break
+                        assert process.returncode is None, (
+                            "Downgrade exited before waiting for lock"
+                        )
+                        await asyncio.sleep(0.1)
+                await writer.commit()
+                _, stderr = await asyncio.wait_for(process.communicate(), timeout=30)
+                assert process.returncode != 0
+                assert b"Cannot downgrade authentication while user-owned conversations" in stderr
+            finally:
+                if process.returncode is None:
+                    process.kill()
+                    await process.wait()
+                await writer.rollback()
+                await writer.execute(delete(User).where(User.id == user_id))
+                await writer.commit()
+
+    client.portal.call(exercise_race)
+
+
 def test_github_sign_in_updates_existing_credential(api, monkeypatch):
     from app import auth
 
@@ -342,7 +395,10 @@ def test_github_sign_in_updates_existing_credential(api, monkeypatch):
             return GitHubResponse()
 
     monkeypatch.setattr(auth.httpx, "AsyncClient", lambda **_kwargs: GitHubClient())
-    assert client.delete("/api/auth/github").status_code == 204
+    assert (
+        client.delete("/api/auth/github", headers={"X-Expected-Identity": first_user}).status_code
+        == 204
+    )
 
     async def remove_user():
         async with get_session_factory()() as session:

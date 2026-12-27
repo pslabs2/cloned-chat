@@ -77,6 +77,7 @@ def upgrade():
 
 
 def downgrade():
+    op.execute("LOCK TABLE conversations IN ACCESS EXCLUSIVE MODE")
     has_owned_conversations = (
         op.get_bind()
         .execute(sa.text("SELECT EXISTS (SELECT 1 FROM conversations WHERE owner_id IS NOT NULL)"))

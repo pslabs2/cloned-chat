@@ -37,7 +37,8 @@ export default function App() {
   const chat = useChat(selected, mcp.enabled, embeddingModel, auth.auth.user?.id ?? null)
   const [sidebar, setSidebar] = useState(true)
   const { theme, setTheme } = useTheme()
-  const locked = auth.sessionExpired || chat.isStreaming || chat.busy || chat.messages.some((m) => m.status === 'streaming')
+  const locked = auth.loading || auth.sessionExpired || chat.isStreaming || chat.busy || chat.messages.some((m) => m.status === 'streaming')
+  const accountUiKey = `${auth.auth.user?.id ?? 'guest'}:${auth.sessionExpired}`
   const clearPrivateChat = chat.clearPrivateState
   const resetMcp = mcp.reset
 
@@ -53,6 +54,7 @@ export default function App() {
   return (
     <div className="layout">
       <ConversationSidebar
+        key={accountUiKey}
         conversations={chat.conversations} activeId={chat.conversationId}
         open={sidebar} onOpenChange={setSidebar} locked={locked}
         loading={chat.historyLoading} error={chat.historyError} onRetry={() => void chat.refresh()}
@@ -80,10 +82,10 @@ export default function App() {
         <AccountMenu
           auth={auth.auth}
           loading={auth.loading}
-          busy={auth.busy}
+          busy={auth.busy || auth.sessionExpired}
           error={auth.error}
           onSignIn={auth.signIn}
-          onConnectGitHub={auth.connectGitHub}
+          onConnectGitHub={() => void auth.connectGitHub()}
           onDisconnectGitHub={() => void auth.disconnect()}
           onSignOut={() => void auth.logout()}
           onClearError={auth.clearError}
@@ -114,7 +116,7 @@ export default function App() {
           </div>
           <footer className="footer">
             {chat.error && <div className="error">{chat.error}</div>}
-            <Composer onSend={chat.send} onStop={chat.stop} isStreaming={chat.isStreaming}
+            <Composer key={accountUiKey} onSend={chat.send} onStop={chat.stop} isStreaming={chat.isStreaming}
               disabled={locked && !chat.isStreaming}
               modelLabel={models.find((model) => model.id === selected)?.name ?? (modelsError ? 'Unavailable' : undefined)}
               embeddingModelLabel={getEmbeddingStatus(

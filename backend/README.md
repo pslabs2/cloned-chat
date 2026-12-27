@@ -49,6 +49,12 @@ Register
 applications. GitHub OAuth credentials are only used on the backend; the frontend receives no
 access or refresh token.
 
+Chat and conversation mutations, as well as GitHub link and disconnect requests, require an
+`X-Expected-Identity` header containing the signed-in user ID from `/api/auth/me`, or `guest` for
+guest chat. A mismatch returns `409 AUTH_STATE_CHANGED`; clients must not retry as a guest without
+the user's explicit acknowledgement. GitHub linking starts with a POST to `/api/auth/github/link`,
+which returns an authorization URL and sets the OAuth flow cookie.
+
 The official `microsoft-copilot-sdk` Python package discovers models for the linked user's
 authorization. SDK model discovery is the eligibility check: no Copilot models are shown when the
 SDK cannot return models for that user. Every Copilot request uses that user's encrypted OAuth
@@ -65,7 +71,8 @@ and secure cookies there as well. Run `uv run alembic upgrade head` before deplo
 `0006` adds account/session/credential tables and nullable conversation ownership. OAuth is
 optional for local deployments and no Copilot subscription is required for Gemini or Ollama.
 Downgrading `0006` is blocked while user-owned conversations exist so retained private history
-cannot become guest-accessible.
+cannot become guest-accessible. The ownership check holds an exclusive lock on conversations
+through the downgrade, so concurrent conversation activity waits until the migration finishes.
 The SDK downloads its signed runtime on first use; allow backend egress to GitHub Releases and
 provide writable `/tmp` storage (configured by `COPILOT_CLI_EXTRACT_DIR`) in read-only containers.
 
