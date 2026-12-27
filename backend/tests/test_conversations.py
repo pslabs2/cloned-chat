@@ -567,6 +567,7 @@ def test_stopped_stream_saves_user_and_releases_conversation(api):
                 ModelRegistry(["fake"], lambda _: provider),
                 McpServers(),
                 None,
+                "guest",
             )
             stream = response.body_iterator
             await anext(stream)
