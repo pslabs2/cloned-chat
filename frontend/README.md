@@ -75,3 +75,5 @@ For desktop and mobile interaction checks, start `npm run dev`, then open
 `/tests/sidebar.browser.html` at each viewport size. The fixture exercises real
 sidebar components with in-memory callbacks and reports success in the console
 and `document.documentElement.dataset.tests`; it makes no backend requests.
+Open `/tests/chat-identity.browser.html` to check history loading and stale
+responses across account changes; it uses mocked history requests.

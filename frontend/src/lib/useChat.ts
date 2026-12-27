@@ -22,6 +22,21 @@ export function useChat(
   const [historyError, setHistoryError] = useState<string | null>(null)
   const abortRef = useRef<AbortController | null>(null)
   const stateGenerationRef = useRef(0)
+  const previousIdentityRef = useRef(expectedIdentity)
+
+  const clearPrivateState = useCallback(() => {
+    stateGenerationRef.current += 1
+    abortRef.current?.abort()
+    abortRef.current = null
+    setConversations([])
+    setConversationId(null)
+    setMessages([])
+    setIsStreaming(false)
+    setBusy(false)
+    setError(null)
+    setHistoryError(null)
+    setHistoryLoading(false)
+  }, [])
 
   const refresh = useCallback(async () => {
     const generation = stateGenerationRef.current
@@ -39,9 +54,14 @@ export function useChat(
     }
   }, [expectedIdentity])
   useEffect(() => {
+    if (previousIdentityRef.current !== expectedIdentity) {
+      previousIdentityRef.current = expectedIdentity
+      clearPrivateState()
+    }
     if (!enabled) return
     let active = true
     const generation = stateGenerationRef.current
+    setHistoryLoading(true)
     listConversations(expectedIdentity)
       .then((items) => {
         if (active && generation === stateGenerationRef.current) setConversations(items)
@@ -53,7 +73,7 @@ export function useChat(
         if (active && generation === stateGenerationRef.current) setHistoryLoading(false)
       })
     return () => { active = false }
-  }, [enabled, expectedIdentity])
+  }, [clearPrivateState, enabled, expectedIdentity])
 
   const open = useCallback(async (id: string) => {
     const generation = stateGenerationRef.current
@@ -179,28 +199,6 @@ export function useChat(
       if (generation === stateGenerationRef.current) setBusy(false)
     }
   }, [conversationId, expectedIdentity, reset])
-
-  const clearPrivateState = useCallback(() => {
-    stateGenerationRef.current += 1
-    abortRef.current?.abort()
-    abortRef.current = null
-    setConversations([])
-    setConversationId(null)
-    setMessages([])
-    setIsStreaming(false)
-    setBusy(false)
-    setError(null)
-    setHistoryError(null)
-    setHistoryLoading(false)
-  }, [])
-
-  const previousIdentityRef = useRef(expectedIdentity)
-  useEffect(() => {
-    if (previousIdentityRef.current !== expectedIdentity) {
-      previousIdentityRef.current = expectedIdentity
-      clearPrivateState()
-    }
-  }, [clearPrivateState, expectedIdentity])
 
   return {
     conversations, conversationId, messages, isStreaming, busy, error, open, rename, remove, pin,
