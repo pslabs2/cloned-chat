@@ -90,6 +90,7 @@ export default function App() {
           onSignOut={() => void auth.logout()}
           onClearError={auth.clearError}
         />
+        <a className="privacy-link" href="/privacy">Privacy Policy</a>
       </ConversationSidebar>
       <div className="app">
         <header className="header">

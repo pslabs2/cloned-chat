@@ -20,6 +20,11 @@ applies it before the app loads. Missing or invalid preferences fall back to dar
 Settings is at the bottom of the conversation sidebar; its About section shows
 the frontend and backend versions and build commits.
 
+The public `/privacy` page is linked from the sidebar and renders without initializing
+the chat or calling its API. Nginx serves the SPA for direct navigation. Any
+upstream access service must allow unauthenticated access to `/privacy` and the
+frontend assets while continuing to protect the chat and API.
+
 The dark semantic palette is `--background: #101116`, `--sidebar: #17181F`,
 `--surface: #1E2029`, `--surface-elevated: #252732`,
 `--surface-hover: #303347`, `--border: #2D303B`, `--foreground: #F4F4F5`,
@@ -51,7 +56,8 @@ instead of loading external content. User messages remain plain text.
 
 ## Conversation sidebar
 
-Conversation history is shared by all clients. Pinned conversations appear first;
+Signed-in conversation history is separated by account; guest history is shared by guests.
+Pinned conversations appear first;
 the remaining history is sorted by last update and grouped into local-calendar
 Today, Yesterday, Previous 7 days, Previous 30 days, and Older sections.
 Pinning does not change a conversation's update timestamp. Row action popovers
