@@ -79,9 +79,13 @@ At deployment, create a `cloned-chat-auth` Secret with the OAuth client IDs/secr
 key, then add it to the backend's `envFrom` in `pslabs2/infra/apps/cloned-chat/values.yaml`.
 This repository's `deploy/values.yaml` contains the onboarding-time Secret reference; after
 onboarding, the infra repository's copy is authoritative. Set the public backend/frontend origins
-and secure cookies there as well. Run `uv run alembic upgrade head` before deploying; migration
-`0006` adds account/session/credential tables and nullable conversation ownership. OAuth is
-optional for local deployments and no Copilot subscription is required for Gemini or Ollama.
+and secure cookies there as well. For the initial authentication rollout, stop all old backend
+instances before applying migration `0006` and starting the new backend; keep traffic disabled
+until only ownership-aware backends are serving. Do not mix old and new backends after private
+conversations can be created: old readers do not enforce ownership. Run `uv run alembic upgrade head`
+during this cutover; migration `0006` adds account/session/credential tables and nullable conversation
+ownership. OAuth is optional for local deployments and no Copilot subscription is required for Gemini
+or Ollama.
 Downgrading `0006` is blocked while user-owned conversations exist so retained private history
 cannot become guest-accessible. The ownership check holds an exclusive lock on conversations
 through the downgrade, so concurrent conversation activity waits until the migration finishes.
